@@ -49,8 +49,8 @@ Les deux profils utilisent le même composant `core`, qui doit déclarer
 `kubernetes-clients`. Seul le profil k0s ajoute le serveur Kubernetes.
 Si son contrat annonce `readinessSignal` de type `pantavisor-ready-v1` avec un
 délai de 900 secondes, System exige `READY` pour le groupe et le conteneur k0s,
-active `K0S_PANTAVISOR_READY=1` et monte le seul socket de signal fourni par la
-carte. Le rôle `nobody` est conservé. Les anciens exports sans ce contrat restent
+active `K0S_PANTAVISOR_READY=1` et utilise le socket déjà injecté par Pantavisor,
+sans montage LXC supplémentaire. Le rôle `nobody` est conservé. Les anciens exports sans ce contrat restent
 en `STARTED` et nécessitent un contrôle externe de la santé Kubernetes.
 Le moniteur du BSP expose séparément `ready` (Core de gestion disponible) et
 `applications_ready` (tous les objectifs de conteneurs atteints). Le watchdog de

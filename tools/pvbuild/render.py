@@ -33,17 +33,15 @@ def validate_device(device, composition):
         if not re.fullmatch('[a-zA-Z0-9_-]+', storage['serial']): raise ValueError('Invalid disk serial')
 
 
-def cluster_readiness(contract, board):
+def cluster_readiness(contract):
     signal = contract.get('readinessSignal')
     if signal is None:
-        return 'STARTED', 60, '', {}
+        return 'STARTED', 60, {}
     if signal != {'type': 'pantavisor-ready-v1', 'timeoutSeconds': 900}:
         raise ValueError('Unsupported Kubernetes readiness signal contract')
-    source = board.get('signalSocketSource', '')
-    if not re.fullmatch(r'/[a-zA-Z0-9_./-]+', source) or '..' in Path(source).parts:
-        raise ValueError('Board must provide an absolute readiness socket source')
-    config = f'lxc.mount.entry = {source} pantavisor/pv-ctrl none bind,ro,create=file 0 0\n'
-    return 'READY', 900, config, {'K0S_PANTAVISOR_READY': 1}
+    # Pantavisor injects pv-ctrl itself, including for non-management containers.
+    # Adding another create=file bind on that socket prevents LXC startup.
+    return 'READY', 900, {'K0S_PANTAVISOR_READY': 1}
 
 
 def render(directory, device_path, output):
@@ -131,8 +129,8 @@ def render(directory, device_path, output):
                     'control_source': board['controlSource']}
         for name, subdir in (('data', 'data'), ('workloads', 'workloads'), ('access', 'access'), ('log', 'log')):
             bindings[name + '_source'] = board['applicationSource'] + '/' + subdir
-        goal, ready_timeout, ready_config, ready_env = cluster_readiness(load(cluster_dir / 'runtime.json'), board)
-        put('k0s/lxc.container.conf', (Template((cluster_dir / 'lxc.conf.in').read_text()).substitute(bindings) + ready_config).encode())
+        goal, ready_timeout, ready_env = cluster_readiness(load(cluster_dir / 'runtime.json'))
+        put('k0s/lxc.container.conf', Template((cluster_dir / 'lxc.conf.in').read_text()).substitute(bindings).encode())
         put('k0s/root.squashfs', (cluster_dir / 'rootfs.squashfs').read_bytes())
         state['device.json']['groups'].append({'name': 'app', 'status_goal': goal, 'restart_policy': 'container', 'timeout': ready_timeout})
         state['k0s/run.json'] = {'#spec': 'service-manifest-run@1', 'name': 'k0s', 'type': 'lxc', 'group': 'app',
