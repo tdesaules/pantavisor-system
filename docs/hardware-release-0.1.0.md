@@ -1,0 +1,118 @@
+# Qualification matérielle System 0.1.0
+
+## Installation et preuves
+
+La VENTUNO Q exécute réellement System `0.1.0`, Core `0.1.2` et k0s `0.1.2`,
+depuis les exports immuables publiés. L'état installé a été comparé au `state.json`
+personnalisé ; il ne s'agit pas d'une reconstruction locale des producteurs.
+
+- BSP : `sha256:37bfa17473dfd7fc5f9a31168142fd4d6b65b378b7b93e6ec0a2d1b927e53873`.
+- Core : `sha256:fc19c002b42a5130a771efc0549d8fcce18465fb8f2274232b919abeb61981c3`.
+- k0s : `sha256:f24aafedaf7067a5f921a86a831ee36eee8c086d05f8ebf134c0d851ed6d9af1`.
+
+Résultats du 12–13 novembre 2026 :
+
+| Essai | Résultat observé |
+| --- | --- |
+| Profil base | SSH, DHCP, heure et clients Kubernetes fonctionnels |
+| Reboot base | Boot ID changé, compteur Core incrémenté, fichier persistant conservé |
+| Observation base | 3 619 s, 121 relevés, sans reboot inattendu ni perte de santé |
+| Profil k0s | API/nœud Ready, pods système opérationnels |
+| Fonctionnel k0s | DNS de service, trafic entre pods et PVC vérifiés |
+| Reboot k0s | Identité de démarrage changée, données du PVC conservées |
+| Observation k0s | 3 600 s, 120 relevés ; ressources Kubernetes de test nettoyées |
+| Observation prolongée | Même boot ID après environ 24 h ; collecte discontinue |
+
+L'observation prolongée comporte des trous et des timeouts SSH. Elle ne démontre
+pas une disponibilité réseau continue sur 24 h. Les mesures accessibles donnaient
+35,8–40,1 °C et plus de 13 Gio de mémoire disponible. Aucune cause n'est attribuée
+aux interruptions sans preuves réseau ou console complémentaires.
+
+Les preuves privées, scripts de déploiement ponctuels et sauvegardes sont dans
+`artifacts/hardware-release-0.1.0/board/`. Ne pas publier les clés, stores ou
+configurations Kubernetes. Les dix démarrages à froid, coupures physiques et la
+durabilité A/B du firmware ne sont pas validés par ces essais.
+
+## Administration du nouveau Core
+
+La connexion SSH doit utiliser la clé et l'identité d'hôte épinglées du déploiement.
+Dans Core :
+
+```sh
+export KUBECONFIG=/k0s-access/admin.conf
+kubectl get nodes -o wide
+kubectl get pods -A -o wide
+kubectl get --raw=/readyz
+cat /trial-status/health.status /trial-status/guard.status
+cat /etc/pantavisor/core-release.json
+```
+
+Pour sélectionner le secours indépendant, **le nouveau chemin est
+`/run/platform/next`**, pas l'ancien `/boot-control/next` du laboratoire :
+
+```sh
+printf 'recovery\n' > /run/platform/next && pvcontrol cmd reboot
+```
+
+Cette commande interrompt le cluster. Vérifier le changement de boot ID et
+`/run/ventuno-recovery` avant une opération hors ligne. Une interruption SSH ne
+prouve pas un échec du reboot et ne justifie pas de le renvoyer aveuglément.
+
+## Retour arrière préparé
+
+Le déploiement conserve l'ancien store, les anciens EFI et le cluster historique
+dans des répertoires distincts. Le profil base qualifié est également conservé.
+Les scripts `board/rollback-base.sh` et `board/rollback-k0s.sh` sont spécifiques
+aux identifiants de cette installation et aux montages contrôlés du secours.
+Ils restaurent les sélections précédentes, initialement en mode secours ; le
+réarmement du boot normal est une opération séparée.
+
+Le store historique et la configuration de démarrage disposent aussi d'une
+copie locale vérifiée par SHA-256. Avant chaque nouvel essai de mise à jour,
+sauvegarder hors ligne le store et les données du cluster courant. Le retour à
+un rootfs précédent n'annule pas les migrations de données Kubernetes.
+
+Ces procédures de restauration préparées ne constituent pas encore un updater
+A/B automatique. Voir [le protocole BSP/ESP](updates.md).
+
+## Essais de mise à jour à BSP inchangé
+
+Avant les essais du 13 novembre, le cluster a été arrêté par passage au secours.
+Le store de 4 Gio a été copié hors ligne avec SHA-256 identique. Les 1 808 fichiers
+des données Kubernetes ont été copiés puis comparés par empreinte. Les copies
+sur carte portent le suffixe `before-update-tests`.
+
+L'image Core candidate est une image de qualification locale, avec un marqueur
+distinct, pas une nouvelle release publiée. Son remplacement effectif a été
+vérifié, puis confirmé après reboot avec état `DONE`, conservation du fichier
+persistant Core et du même UID de nœud Kubernetes.
+
+Une seconde révision démarrait volontairement Core sans signaler `READY`.
+Pantavisor l'a marquée `ERROR` et a redémarré automatiquement sur la candidate
+précédemment confirmée. Le contrôle de santé et l'identité du cluster ont été
+revérifiés après ce retour.
+
+Le retour explicite à `locals/0.1.0` a ensuite rencontré le budget de trois
+démarrages rapprochés : le harnais n'attendait pas la fenêtre de stabilité du
+guard. Le secours indépendant est resté accessible. Après collecte des traces
+et réarmement, l'état exact de la release publiée, le fichier persistant Core,
+le même UID de nœud et l'état `DONE` ont été vérifiés. Les essais suivants attendent
+au moins 130 secondes de stabilité avant une nouvelle transition.
+
+**Limite k0s actuelle :** son objectif Pantavisor est `STARTED`, contrairement à
+Core (`READY`). Un processus de conteneur vivant ne démontre pas une API Kubernetes
+saine. Un rollback déclenché par une vérification API depuis le poste doit être
+rapporté comme une politique externe, pas comme une garantie native de la stack.
+
+Les preuves privées sont dans `artifacts/hardware-update-qualification/`.
+
+L'essai k0s a remplacé son rootfs puis confirmé la révision après reboot, avec le
+même UID de nœud Kubernetes. La révision volontairement privée de serveur API
+est pourtant restée `UPDATED` : son conteneur était `STARTED`. Le harnais externe
+n'a pas réussi à restaurer automatiquement la release ; une commande explicite
+ultérieure a restauré `locals/0.1.0`. L'état exact, le nœud `Ready`, son UID et
+le watchdog armé ont alors été vérifiés après 130 secondes de stabilité.
+
+La readiness native proposée dans les sources k0s/System n'est pas installée par
+ces essais. Son build et sa qualification restent distincts de la preuve obtenue
+avec la release `0.1.2`.

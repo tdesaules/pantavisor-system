@@ -1,8 +1,10 @@
 # Qualification VENTUNO Q et diagnostic du reset
 
-La carte est indisponible lors de cette implémentation. Aucun résultat matériel
-ni correctif de reset n'est donc déclaré. Les essais suivants constituent la
-procédure à exécuter dès son retour.
+La première qualification de la release a été réalisée sur carte les
+12–13 novembre 2026 : voir [les résultats et limites](hardware-release-0.1.0.md).
+La matrice ci-dessous décrit la qualification complète, dont les cycles à froid
+et les coupures physiques restent à réaliser. Aucun correctif du reset
+historique n'est déduit des seuls essais réussis.
 
 ## Collecte
 
