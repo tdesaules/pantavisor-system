@@ -6,6 +6,7 @@
   "provides": ["pantavisor-mgmt-api", "host-network", "cgroup-v2", "clock-control", "delegated-cgroup-v2", "nested-containers", "kernel-modules", "kernel-config"],
   "statusSource": "/ventuno-trial",
   "controlSource": "/ventuno-trial/control",
+  "signalSocketSource": "/run/pantavisor/pv/pv-ctrl",
   "applicationSource": "/mnt/appdata/perm/k0s",
   "storageFilesystem": "ext4"
 }

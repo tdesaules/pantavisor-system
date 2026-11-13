@@ -47,6 +47,11 @@ System vérifie les empreintes, refuse les fichiers supplémentaires et les lien
 symboliques dans les exports, puis contrôle architecture, ABI et capacités.
 Les deux profils utilisent le même composant `core`, qui doit déclarer
 `kubernetes-clients`. Seul le profil k0s ajoute le serveur Kubernetes.
+Si son contrat annonce `readinessSignal` de type `pantavisor-ready-v1` avec un
+délai de 900 secondes, System exige `READY` pour le groupe et le conteneur k0s,
+active `K0S_PANTAVISOR_READY=1` et monte le seul socket de signal fourni par la
+carte. Le rôle `nobody` est conservé. Les anciens exports sans ce contrat restent
+en `STARTED` et nécessitent un contrôle externe de la santé Kubernetes.
 Les champs `requires` et `provides` doivent correspondre au contrat runtime.
 System refuse une exigence absente de l'union des capacités BSP/composants.
 Ces déclarations de capacités ne remplacent pas la qualification fonctionnelle

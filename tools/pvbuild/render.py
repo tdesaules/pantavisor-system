@@ -33,6 +33,19 @@ def validate_device(device, composition):
         if not re.fullmatch('[a-zA-Z0-9_-]+', storage['serial']): raise ValueError('Invalid disk serial')
 
 
+def cluster_readiness(contract, board):
+    signal = contract.get('readinessSignal')
+    if signal is None:
+        return 'STARTED', 60, '', {}
+    if signal != {'type': 'pantavisor-ready-v1', 'timeoutSeconds': 900}:
+        raise ValueError('Unsupported Kubernetes readiness signal contract')
+    source = board.get('signalSocketSource', '')
+    if not re.fullmatch(r'/[a-zA-Z0-9_./-]+', source) or '..' in Path(source).parts:
+        raise ValueError('Board must provide an absolute readiness socket source')
+    config = f'lxc.mount.entry = {source} pantavisor/pv-ctrl none bind,ro,create=file 0 0\n'
+    return 'READY', 900, config, {'K0S_PANTAVISOR_READY': 1}
+
+
 def render(directory, device_path, output):
     directory, output = Path(directory), Path(output)
     bundle = verify_bundle(directory)
@@ -118,18 +131,20 @@ def render(directory, device_path, output):
                     'control_source': board['controlSource']}
         for name, subdir in (('data', 'data'), ('workloads', 'workloads'), ('access', 'access'), ('log', 'log')):
             bindings[name + '_source'] = board['applicationSource'] + '/' + subdir
-        put('k0s/lxc.container.conf', Template((cluster_dir / 'lxc.conf.in').read_text()).substitute(bindings).encode())
+        goal, ready_timeout, ready_config, ready_env = cluster_readiness(load(cluster_dir / 'runtime.json'), board)
+        put('k0s/lxc.container.conf', (Template((cluster_dir / 'lxc.conf.in').read_text()).substitute(bindings) + ready_config).encode())
         put('k0s/root.squashfs', (cluster_dir / 'rootfs.squashfs').read_bytes())
-        state['device.json']['groups'].append({'name': 'app', 'status_goal': 'STARTED', 'restart_policy': 'container', 'timeout': 60})
+        state['device.json']['groups'].append({'name': 'app', 'status_goal': goal, 'restart_policy': 'container', 'timeout': ready_timeout})
         state['k0s/run.json'] = {'#spec': 'service-manifest-run@1', 'name': 'k0s', 'type': 'lxc', 'group': 'app',
             'config': 'lxc.container.conf', 'root-volume': 'root.squashfs', 'volumes': [], 'roles': ['nobody'],
-            'status_goal': 'STARTED', 'restart_policy': 'container', 'storage': {'lxc-overlay': {'persistence': 'boot'}}}
+            'status_goal': goal, 'restart_policy': 'container', 'storage': {'lxc-overlay': {'persistence': 'boot'}}}
         env = {'K0S_HOST_RESERVE_MIB': cluster['hostReserveMiB'], 'K0S_KUBE_RESERVE_MIB': cluster['kubeReserveMiB'],
                'K0S_EVICTION_MIB': cluster['evictionMiB'], 'K0S_MAX_PODS': settings['maxPods'],
                'K0S_POD_CIDR': settings['podCIDR'], 'K0S_SERVICE_CIDR': settings['serviceCIDR'],
                'K0S_NODE_NAME': settings['nodeName'], 'K0S_CLUSTER_NAME': settings['clusterName'],
                'K0S_DNS_SERVERS': ' '.join(settings['dnsServers']),
                'K0S_DISABLED_COMPONENTS': ','.join(settings['disabledComponents'])}
+        env.update(ready_env)
         put('_config/k0s/etc/pantavisor/k0s.env', ''.join(f'{k}={shlex.quote(str(v))}\n' for k, v in env.items()).encode())
     (output / 'state.json').write_bytes(canonical(state))
     (output / 'device-state.json').write_bytes(canonical({'schema': 1, 'kind': 'private-device-state',
