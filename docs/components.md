@@ -52,6 +52,12 @@ délai de 900 secondes, System exige `READY` pour le groupe et le conteneur k0s,
 active `K0S_PANTAVISOR_READY=1` et monte le seul socket de signal fourni par la
 carte. Le rôle `nobody` est conservé. Les anciens exports sans ce contrat restent
 en `STARTED` et nécessitent un contrôle externe de la santé Kubernetes.
+Le moniteur du BSP expose séparément `ready` (Core de gestion disponible) et
+`applications_ready` (tous les objectifs de conteneurs atteints). Le watchdog de
+l'hôte protège la gestion ; Pantavisor applique les délais et le rollback des
+applications. La confirmation d'une future génération BSP devra exiger les deux
+indicateurs, pas seulement `ready`. Cette séparation nécessite un BSP construit
+avec le nouveau moniteur, pas le seul remplacement du rootfs k0s.
 Les champs `requires` et `provides` doivent correspondre au contrat runtime.
 System refuse une exigence absente de l'union des capacités BSP/composants.
 Ces déclarations de capacités ne remplacent pas la qualification fonctionnelle

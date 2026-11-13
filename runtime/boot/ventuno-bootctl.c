@@ -116,7 +116,10 @@ static int health(const char *path)
     }
     struct timespec now;
     clock_gettime(CLOCK_BOOTTIME, &now);
-    printf("response_at=%ld\nready=%d\n", now.tv_sec, ready && core);
+    /* The host guardian protects management availability. Application startup
+     * deadlines and failed-update rollback belong to Pantavisor; otherwise a
+     * slow Kubernetes READY goal can force rescue before its own timeout. */
+    printf("response_at=%ld\nready=%d\napplications_ready=%d\n", now.tv_sec, core, ready && core);
     json_object_put(array);
     rc = 0;
 out:
