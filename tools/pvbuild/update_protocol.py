@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import shutil
 import uuid
+from contextlib import contextmanager
+import fcntl
 from .model import canonical, digest, load
 
 
@@ -87,3 +89,89 @@ def rollback(system_root, esp_root):
     current = load(system_root / 'selector.json')
     if current['previous'] is None: raise ValueError('No previous generation')
     select(system_root, esp_root, current['previous'], current['active'])
+
+
+@contextmanager
+def selector_lock(system_root):
+    """Serialize offline trial transitions; live mount/ABI checks remain required."""
+    fd = os.open(system_root / '.selector.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def verify_generation(system_root, esp_root, generation):
+    if not isinstance(generation, str) or not re.fullmatch('[a-f0-9]{32}', generation):
+        raise ValueError('Invalid generation')
+    directory = system_root / 'generations' / generation
+    record = load(directory / 'generation.json')
+    actual = inventory(directory)
+    actual.pop('generation.json', None)
+    if record['generation'] != generation or actual != record['system'] or inventory(esp_root / 'generations' / generation) != record['esp']:
+        raise ValueError('Generation integrity failure')
+
+
+def begin_trial(system_root, esp_root, generation, expected_active, profile, attempts=2, checkpoint=lambda _: None):
+    """Prepare an offline boot trial without promoting the candidate to active."""
+    if profile not in ('base', 'k0s') or type(attempts) is not int or not 1 <= attempts <= 3:
+        raise ValueError('Invalid trial policy')
+    with selector_lock(system_root):
+        current = load(system_root / 'selector.json')
+        if current['active'] != expected_active or current.get('pending') is not None or generation == expected_active:
+            raise ValueError('Active generation changed or another trial exists')
+        verify_generation(system_root, esp_root, current['active'])
+        verify_generation(system_root, esp_root, generation)
+        current['pending'] = {'generation': generation, 'profile': profile, 'remaining': attempts, 'boots': 0}
+        checkpoint('before-trial-selector')
+        durable_write(system_root / 'selector.json', canonical(current))
+        checkpoint('trial-selector-durable')
+
+
+def choose_trial_boot(system_root, esp_root, checkpoint=lambda _: None):
+    """Offline boot-selector model: persist attempt consumption before booting."""
+    with selector_lock(system_root):
+        current = load(system_root / 'selector.json')
+        # If even the confirmed generation is damaged, enter independent rescue.
+        try:
+            verify_generation(system_root, esp_root, current['active'])
+        except (OSError, ValueError, KeyError):
+            return None
+        pending = current.get('pending')
+        if pending is None:
+            return current['active']
+        valid = (isinstance(pending, dict) and pending.get('profile') in ('base', 'k0s')
+                 and type(pending.get('remaining')) is int and 0 < pending['remaining'] <= 3
+                 and type(pending.get('boots')) is int and 0 <= pending['boots'] < 3)
+        if valid:
+            try:
+                verify_generation(system_root, esp_root, pending['generation'])
+            except (OSError, ValueError, KeyError):
+                valid = False
+        if not valid:
+            current['pending'] = None
+            durable_write(system_root / 'selector.json', canonical(current))
+            return current['active']
+        pending['remaining'] -= 1
+        pending['boots'] += 1
+        durable_write(system_root / 'selector.json', canonical(current))
+        checkpoint('boot-attempt-durable')
+        return pending['generation']
+
+
+def confirm_trial(system_root, esp_root, running_generation, health, checkpoint=lambda _: None):
+    """Model confirmation from explicit successful management/cluster evidence."""
+    with selector_lock(system_root):
+        current = load(system_root / 'selector.json')
+        pending = current.get('pending')
+        if not pending or pending['generation'] != running_generation or pending['boots'] < 1:
+            raise ValueError('No matching booted trial')
+        required = ('coreReady', 'timeSynchronized') + (('apiReady', 'nodeReady') if pending['profile'] == 'k0s' else ())
+        if any(health.get(key) is not True for key in required):
+            raise ValueError('Trial health requirements not satisfied')
+        verify_generation(system_root, esp_root, running_generation)
+        result = {'active': running_generation, 'previous': current['active'], 'pending': None}
+        checkpoint('before-trial-confirmation')
+        durable_write(system_root / 'selector.json', canonical(result))
+        checkpoint('trial-confirmation-durable')

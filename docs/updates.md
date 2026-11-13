@@ -31,6 +31,27 @@ interrompent l'exécution après ESP, système, manifeste, avant et après séle
 et refusent un EFI altéré. Il vérifie les transitions logiques ; un test Python
 sur répertoires ne démontre pas la durabilité du firmware/FAT après coupure réelle.
 
+### Essai et confirmation dans le modèle hors ligne
+
+Le modèle distingue désormais la génération `active` confirmée et une candidate
+`pending`. `begin_trial` vérifie les deux générations et conserve l'ancienne
+active ; `choose_trial_boot` consomme durablement une tentative avant de rendre
+la candidate sélectionnable. Une interruption avant son exécution consomme donc
+une tentative sans rendre la candidate définitive. Un budget épuisé ou une
+candidate altérée retourne à l'active ; une active elle-même altérée exige le
+secours indépendant.
+
+`confirm_trial` refuse une candidate non démarrée ou une santé incomplète : Core
+Ready et heure synchronisée sont requis, ainsi que l'API et le nœud Ready pour
+k0s. Les transitions d'essai utilisent un verrou exclusif et vérifient l'active
+attendue pour refuser les opérations concurrentes ou périmées. Le store et les
+données applicatives ne sont pas copiés ni remplacés par ces transitions.
+
+Ces fonctions sont un **modèle de référence Python testé avec des interruptions
+injectées**, pas du code exécuté par GRUB. Le raccordement au sélecteur de boot,
+la collecte fiable des preuves de santé et les contrôles d'identité des montages
+restent nécessaires avant d'exposer une commande de mise à jour réelle.
+
 ## Intégration restant à qualifier
 
 - Dispatcher EFI stable reconnu par le firmware, capable de lire le sélecteur v2.
