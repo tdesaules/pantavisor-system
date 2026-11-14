@@ -132,6 +132,7 @@ out:
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "ab-confirm")) return ab_confirm();
+    if (argc == 2 && !strcmp(argv[1], "ab-fail")) return ab_fail();
     if (argc == 3 && !strcmp(argv[1], "health")) return health(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "stop-diagnostics")) {
         FILE *f = fopen("/ventuno-trial/diagnostic.pid", "r");
@@ -143,12 +144,16 @@ int main(int argc, char **argv)
     }
     if (argc != 2 || access("/etc/ventuno-autonomous", F_OK)) return 2;
     if (!strcmp(argv[1], "arm")) {
+        if (!access(AB_MARKER, F_OK) && env_edit(AB_ROOT "/ab-control.env", "ab_recovery", "0", 0)) return 2;
         if (env_edit(BUDGET_ENV, "ventuno_recovery", "0", 0)) return 2;
+        if (!access(AB_MARKER, F_OK)) return 0;
         return env_edit(MAIN_ENV, "next_entry", ENTRY, 1);
     }
     if (!strcmp(argv[1], "clear")) {
+        if (!access(AB_MARKER, F_OK) && env_edit(AB_ROOT "/ab-control.env", "ab_recovery", "1", 0)) return 2;
         /* Latch recovery across cold boots, even when Pantavisor is default. */
         if (env_edit(BUDGET_ENV, "ventuno_recovery", "1", 0)) return 2;
+        if (!access(AB_MARKER, F_OK)) return 0;
         return env_edit(MAIN_ENV, "next_entry", NULL, 1);
     }
     if (!strcmp(argv[1], "clear-attempt")) return env_edit(PV_ENV, "ventuno_attempt", NULL, 0);

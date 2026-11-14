@@ -32,7 +32,10 @@ parser.add_argument('--cgroup-v2', action='store_true', help='Use the unified hi
 parser.add_argument('--vendor-archive', type=Path, required=True, help='Verified public vendor archive')
 parser.add_argument('--source-metadata', type=Path, required=True, help='Component bundle provenance')
 parser.add_argument('--native', action='store_true', help='Use the Ubuntu-independent eMMC support filesystem')
+parser.add_argument('--generational', action='store_true', help='Enable the explicitly requested generation boot ABI')
 args = parser.parse_args()
+if args.generational and not args.native:
+    raise ValueError('Generation boot requires native autonomous mode')
 if args.native and not args.autonomous:
     raise ValueError('Native boot requires autonomous mode')
 if args.autonomous and (args.trial or not (args.pid1 and args.runtime and args.revision_network)):
@@ -138,7 +141,11 @@ with tempfile.TemporaryDirectory(dir=root / 'artifacts', prefix='board-unpack-')
         supervisor.write_bytes(members['usr/sbin/ventuno-native-guard' if args.native else 'usr/sbin/ventuno-return-guard'][1])
         supervisor.chmod(0o755)
         if args.native:
-            (staging / 'etc/ventuno-native').write_text('emmc-file-store-v1\n')
+            (staging / 'etc/ventuno-native').write_text(('emmc-generations-v2' if args.generational else 'emmc-file-store-v1') + '\n')
+            if args.generational:
+                if 'etc/pantavisor/generation-boot-capability' not in members:
+                    raise ValueError('BSP lacks generation boot support')
+                (staging / 'etc/ventuno-generations-v2').write_text('1\n')
             bootctl = staging / 'usr/sbin/ventuno-bootctl'
             bootctl.write_bytes(members['usr/sbin/ventuno-native-bootctl'][1])
             bootctl.chmod(0o755)

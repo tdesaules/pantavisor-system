@@ -56,6 +56,13 @@ def render(directory, device_path, output):
     core_dir = components[core['artifact']]
     bsp_dir = components[composition['bsp']]
     bsp = load(bsp_dir / 'bsp.json')
+    generational = composition['bootContract'] == 'emmc-generations-v2'
+    if generational and 'emmc-generations-v2' not in bsp.get('bootContracts', []):
+        raise ValueError('BSP does not support generation boot')
+    if generational and 'k0s' in composition['containers']:
+        contract = load(components[composition['containers']['k0s']['artifact']] / 'runtime.json')
+        if cluster_readiness(contract)[0] != 'READY':
+            raise ValueError('Generation confirmation requires native Kubernetes readiness')
     output.mkdir(parents=True, mode=0o700, exist_ok=False)
     (output / 'objects').mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=ROOT / 'artifacts', prefix='device-key-') as temporary:
@@ -79,6 +86,8 @@ def render(directory, device_path, output):
         '--selection', str(bsp_dir / 'selection.json'), '--source-metadata', str(directory / 'bundle.json'),
         '--output-dir', str(output / 'bootstrap'), '--autonomous', '--pid1', '--runtime', '--core',
         '--cgroup-v2', '--native', '--network-profile', str(network_path)]
+    if generational:
+        command += ['--generational']
     if device.get('appStorage'):
         storage = device['appStorage']
         nvme = {'schema': 1, 'name': 'nvme-apps', 'filesystem_uuid': storage['uuid'],

@@ -37,6 +37,7 @@ if [ -f /etc/ventuno-autonomous ]; then
     if [ -f /ventuno-trial/control/next ]; then read -r next < /ventuno-trial/control/next || next=ubuntu; fi
     case "$next" in
         pantavisor) action=arm ;;
+        rollback) if [ -f /etc/ventuno-generations-v2 ]; then action=ab-fail; else action=clear; fi ;;
         *) action=clear ;;
     esac
     if /usr/sbin/ventuno-bootctl "$action"; then

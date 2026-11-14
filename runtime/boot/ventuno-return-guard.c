@@ -417,6 +417,8 @@ int main(int argc, char **argv)
     int cleanup_started = 0;
     int storage_watcher_started = 0;
     int health_started = 0, ready_once = 0, stability_marked = 0;
+    pid_t stability_worker = 0;
+    long stability_retry = 0;
     long last_response = start, last_ready = start;
     while (autonomous_mode || seconds_now() - start < deadline) {
         if (wd < 0) {
@@ -456,13 +458,17 @@ int main(int argc, char **argv)
             if ((!ready_once && seconds_now() - start >= DEFAULT_SECONDS) ||
                 (ready_once && (seconds_now() - last_response > 45 || seconds_now() - last_ready > 120))) {
                 event("AUTONOMOUS_HEALTH_FAILURE: returning to Ubuntu (ready_once=%d)", ready_once);
+                int generations = !access("/etc/ventuno-generations-v2", F_OK);
                 int next = open("/ventuno-trial/control/next", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-                if (next >= 0) { write(next, "ubuntu\n", 7); close(next); }
+                const char *destination = generations ? "rollback\n" : "ubuntu\n";
+                if (next >= 0) { write(next, destination, strlen(destination)); close(next); }
                 alarm(10);
                 pid_t recovery = fork();
                 if (recovery == 0) {
-                    execl("/bin/nsenter", "nsenter", "-t", "1", "-m", "--", "/bin/sh", "-c",
-                          "/usr/sbin/ventuno-bootctl clear; pvcontrol -s /run/pantavisor/pv/pv-ctrl cmd reboot", (char *)NULL);
+                    const char *command = generations ?
+                        "/usr/sbin/ventuno-bootctl ab-fail; pvcontrol -s /run/pantavisor/pv/pv-ctrl cmd reboot" :
+                        "/usr/sbin/ventuno-bootctl clear; pvcontrol -s /run/pantavisor/pv/pv-ctrl cmd reboot";
+                    execl("/bin/nsenter", "nsenter", "-t", "1", "-m", "--", "/bin/sh", "-c", command, (char *)NULL);
                     _exit(127);
                 }
                 if (recovery > 0) waitpid(recovery, NULL, 0);
@@ -475,14 +481,15 @@ int main(int argc, char **argv)
             int generation_ready = access("/etc/ventuno-generations-v2", F_OK) ||
                 (value(health, "applications_ready=", applications_ready, sizeof(applications_ready)) &&
                  !strcmp(applications_ready, "1") && !access("/ventuno-trial/control/time-ready", F_OK));
-            if (!stability_marked && ready_once && generation_ready && seconds_now() - start >= 120 && seconds_now() - last_ready <= 10) {
-                stability_marked = 1;
-                pid_t stable = fork();
-                if (stable == 0) {
+            if (!stability_marked && stability_worker <= 0 && seconds_now() >= stability_retry &&
+                ready_once && generation_ready && seconds_now() - start >= 120 && seconds_now() - last_ready <= 10) {
+                stability_retry = seconds_now() + 5;
+                stability_worker = fork();
+                if (stability_worker == 0) {
                     execl("/bin/nsenter", "nsenter", "-t", "1", "-m", "--", "/usr/sbin/ventuno-bootctl", "stable", (char *)NULL);
                     _exit(127);
                 }
-                event("AUTONOMOUS_STABILITY_MARK_STARTED: pid=%ld", (long)stable);
+                event("AUTONOMOUS_STABILITY_MARK_STARTED: pid=%ld", (long)stability_worker);
             }
         }
         if (pid1_mode && arm_storage_release(id) && !storage_watcher_started) {
@@ -557,6 +564,12 @@ int main(int argc, char **argv)
         pid_t reaped;
         while ((reaped = waitpid(-1, &status, WNOHANG)) > 0) {
             int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            if (reaped == stability_worker) {
+                stability_worker = 0;
+                stability_marked = code == 0;
+                stability_retry = seconds_now() + 5;
+                event("AUTONOMOUS_STABILITY_MARK_EXIT: %d", code);
+            }
             if (reaped == diagnostic) {
                 diagnostic = -1;
                 FILE *f = fopen("/ventuno-trial/diagnostic.pid", "w");

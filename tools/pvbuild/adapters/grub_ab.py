@@ -44,7 +44,66 @@ def trial_budget(pending, attempts=2):
     return grubenv({'ab_trial_generation': pending, 'ab_remaining': str(attempts), 'ab_fallbacks': '0'})
 
 
-def dispatcher(system_uuid, install_id, esp_uuid=None, *, emulated=False):
+def generation_prelude(system_uuid, selected):
+    """Check the parent's choice and isolate its bounded trial from v1 latches."""
+    system_uuid = str(uuid.UUID(system_uuid)); generation(selected)
+    return f'''insmod part_gpt
+insmod ext2
+insmod regexp
+search --no-floppy --fs-uuid --set=ab_system {system_uuid}
+set ab_selected=invalid
+set ab_revision=invalid
+set ab_trial=invalid
+set ab_decision_ok=0
+if load_env -f ($ab_system)/boot/pantavisor/ab-selected.env ab_selected ab_revision ab_trial; then
+    if [ "$ab_selected" = "{selected}" ]; then
+        if regexp '^[01]$' "$ab_trial"; then
+            if regexp '^{BOOT_REVISION_PATTERN}$' "$ab_revision"; then set ab_decision_ok=1; fi
+        fi
+    fi
+fi
+if [ "$ab_decision_ok" != 1 ]; then
+    set ventuno_force_recovery=1
+elif [ "$ab_trial" = 1 ]; then
+    # The dispatcher already persisted a bounded generation attempt. A v1
+    # recovery latch from the failed generation must not prevent its fallback.
+    set ventuno_boots=0
+    set ventuno_recovery=0
+    if ! save_env -f ($ab_system)/boot/pantavisor/state/boot-budget ventuno_boots ventuno_recovery; then
+        set ventuno_force_recovery=1
+    fi
+fi
+'''
+
+
+def generation_config(system_uuid, install_id, selected, *, emulated=False):
+    from ..native import native_grub
+    generation(selected)
+    prefix = '/boot/pantavisor/generations/' + selected
+    text = native_grub(system_uuid, install_id, emulated=emulated)
+    lines = []
+    kernels = initrds = 0
+    for line in text.splitlines():
+        if line.startswith('    linux /boot/pantavisor/kernel '):
+            kernels += 1
+            command = line.strip().replace('/boot/pantavisor/kernel', prefix + '/kernel', 1)
+            command += ' ventuno_generation=' + selected
+            lines += ['    insmod hashsum', '    insmod gcry_sha256',
+                      '    if ! hashsum --hash sha256 --check ' + prefix + '/payload.sha256; then reboot; fi',
+                      '    if ! ' + command + '; then reboot; fi']
+        elif line == '    initrd /boot/pantavisor/initramfs':
+            initrds += 1
+            lines.append('    if ! initrd ' + prefix + '/initramfs; then reboot; fi')
+        elif line == '    echo "PANTAVISOR_SELECTED=$ventuno_selected"':
+            lines += ['    if [ "$ab_trial" = 1 ]; then set ventuno_selected="$ab_revision"; fi', line]
+        else:
+            lines.append(line)
+    if (kernels, initrds) != (1, 1):
+        raise ValueError('Unexpected native GRUB payload layout')
+    return generation_prelude(system_uuid, selected) + '\n'.join(lines) + '\n'
+
+
+def dispatcher(system_uuid, install_id, esp_uuid=None, *, emulated=False, verify_payloads=True):
     system_uuid = str(uuid.UUID(system_uuid))
     generation(install_id)
     if not emulated and not re.fullmatch(r'[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}', esp_uuid or ''):
@@ -52,6 +111,21 @@ def dispatcher(system_uuid, install_id, esp_uuid=None, *, emulated=False):
     # QEMU vvfat exposes an MBR partition; the physical ESP uses GPT.
     esp_search = ('insmod part_msdos\nsearch --no-floppy --file --set=ab_esp /EFI/ABPROBE.ID' if emulated else
                   f'search --no-floppy --fs-uuid --set=ab_esp {esp_uuid}')
+    verify_active = '''set root=$ab_esp
+insmod hashsum
+insmod gcry_sha256
+if ! hashsum --hash sha256 --check ($ab_system)/boot/pantavisor/generations/$ab_active/efi.sha256; then ab_rescue; fi
+''' if verify_payloads else ''
+    load_efi = '''function ab_load_efi {
+    set root=$ab_esp
+    if ! hashsum --hash sha256 --check ($ab_system)/boot/pantavisor/generations/$ab_selected/efi.sha256; then return 1; fi
+    chainloader ($ab_esp)/EFI/generations/$ab_selected/bootaa64.efi
+}
+''' if verify_payloads else '''function ab_load_efi {
+    set root=$ab_esp
+    chainloader ($ab_esp)/EFI/generations/$ab_selected/bootaa64.efi
+}
+'''
     return f'''set timeout=0
 insmod part_gpt
 insmod ext2
@@ -65,6 +139,9 @@ function ab_rescue {{
 }}
 search --no-floppy --fs-uuid --set=ab_system {system_uuid}
 {esp_search}
+set ab_recovery=invalid
+if ! load_env -f ($ab_system)/boot/pantavisor/ab-control.env ab_recovery; then ab_rescue; fi
+if [ "$ab_recovery" != 0 ]; then ab_rescue; fi
 set ab_schema=invalid
 set ab_active=invalid
 set ab_pending=
@@ -77,9 +154,12 @@ if [ "$ab_schema" != 1 ]; then ab_rescue; fi
 if ! regexp '^[a-f0-9]{{32}}$' "$ab_active"; then ab_rescue; fi
 if ! regexp '^{BOOT_REVISION_PATTERN}$' "$ab_active_revision"; then ab_rescue; fi
 if [ ! -f ($ab_esp)/EFI/generations/$ab_active/bootaa64.efi ]; then ab_rescue; fi
+{verify_active}
 set ab_selected=$ab_active
 set ab_revision=$ab_active_revision
+set ab_trial=0
 if [ -n "$ab_pending" ]; then
+    set ab_trial=1
     if ! regexp '^[a-f0-9]{{32}}$' "$ab_pending"; then ab_rescue; fi
     if ! regexp '^{BOOT_REVISION_PATTERN}$' "$ab_pending_revision"; then ab_rescue; fi
     if [ "$ab_pending" = "$ab_active" ]; then ab_rescue; fi
@@ -106,14 +186,15 @@ if [ -n "$ab_pending" ]; then
     if ! save_env -f ($ab_system)/boot/pantavisor/ab-trial.env ab_remaining ab_fallbacks; then ab_rescue; fi
 fi
 function ab_record_choice {{
-    if ! save_env -f ($ab_system)/boot/pantavisor/ab-selected.env ab_selected ab_revision; then ab_rescue; fi
+    if ! save_env -f ($ab_system)/boot/pantavisor/ab-selected.env ab_selected ab_revision ab_trial; then ab_rescue; fi
     echo "AB_SELECTED=$ab_selected REVISION=$ab_revision"
 }}
 ab_record_choice
 # GRUB's EFI chainloader derives the device handle from root, not from the
 # explicit filename device. A standalone parent defaults root to its memdisk.
 set root=$ab_esp
-if chainloader ($ab_esp)/EFI/generations/$ab_selected/bootaa64.efi; then
+{load_efi}
+if ab_load_efi; then
     boot
 fi
 if [ "$ab_selected" != "$ab_active" ]; then
@@ -123,7 +204,7 @@ if [ "$ab_selected" != "$ab_active" ]; then
     set ab_selected=$ab_active
     set ab_revision=$ab_active_revision
     ab_record_choice
-    if chainloader ($ab_esp)/EFI/generations/$ab_selected/bootaa64.efi; then boot; fi
+    if ab_load_efi; then boot; fi
 fi
 ab_rescue
 '''

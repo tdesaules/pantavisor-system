@@ -135,6 +135,8 @@ def package_bsp(destination, deploy=None):
     if not {'usr/sbin/ventuno-native-guard', 'usr/sbin/ventuno-native-bootctl'} <= names:
         raise ValueError('Initramfs lacks native bootstrap support')
     contracts = ['emmc-file-store-v1']
+    if 'etc/pantavisor/generation-boot-capability' in names:
+        contracts.append('emmc-generations-v2')
     (destination / 'bsp.json').write_bytes(canonical({'schema': 1, 'kind': 'bsp-components', 'kernel_release': release,
         'kernel_sha256': lock['kernelSha256'], 'kernel_config_sha256': lock['kernelConfigSha256'],
         'archive': 'vendor-root.tar.gz', 'sha256': digest(destination / 'vendor-root.tar.gz'),

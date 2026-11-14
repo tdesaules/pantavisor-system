@@ -37,7 +37,7 @@ def probe(modules, output):
 
     recovery = output / 'recovery.cfg'
     recovery.write_text('echo AB_RECOVERY_PAYLOAD\nsleep 1\nhalt\n')
-    build(dispatcher(system_uuid, identity, emulated=True), esp / 'EFI/BOOT/BOOTAA64.EFI',
+    build(dispatcher(system_uuid, identity, emulated=True, verify_payloads=False), esp / 'EFI/BOOT/BOOTAA64.EFI',
           ['boot/grub/recovery.cfg=' + str(recovery)])
     for name in (active, pending):
         destination = esp / 'EFI/generations' / name / 'bootaa64.efi'
@@ -46,7 +46,8 @@ def probe(modules, output):
     cases = [('unconfirmed', [pending, pending, active, 'recovery']),
              ('invalid-candidate-efi', [active, 'recovery']),
              ('invalid-trial-budget', ['recovery']),
-             ('missing-confirmed-efi', ['recovery'])]
+             ('missing-confirmed-efi', ['recovery']),
+             ('operator-recovery', ['recovery'])]
     results = {}
     for name, expected in cases:
         directory = output / name
@@ -55,6 +56,7 @@ def probe(modules, output):
         (seed / 'ab-selector.env').write_bytes(selector(active, 'locals/confirmed', pending, 'locals/candidate'))
         (seed / 'ab-trial.env').write_bytes(b'broken' if name == 'invalid-trial-budget' else trial_budget(pending))
         (seed / 'ab-selected.env').write_bytes(grubenv({}))
+        (seed / 'ab-control.env').write_bytes(grubenv({'ab_recovery': '1' if name == 'operator-recovery' else '0'}))
         sentinel = b'persistent-data-must-survive-generation-selection\n'
         (seed / 'pvstore.ext4').write_bytes(sentinel)
         case_esp = directory / 'esp'

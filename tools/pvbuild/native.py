@@ -100,12 +100,16 @@ def require_recovery_tools(members):
             raise ValueError(f'Native rescue requires {command} in the initramfs; rebuild the base bundle')
 
 
-def prepare(state_directory, system_uuid, modules, output, *, emulated=False, size_mib=4096, esp_uuid=None):
+def prepare(state_directory, system_uuid, modules, output, *, emulated=False, size_mib=4096, esp_uuid=None, _layout_only=False):
     system_uuid = str(uuid.UUID(system_uuid))
     if esp_uuid is not None: esp_bootstrap(esp_uuid)
     metadata = load(state_directory / 'device-state.json')
-    if metadata['bootContract'] != 'emmc-file-store-v1':
+    if metadata['bootContract'] not in ('emmc-file-store-v1', 'emmc-generations-v2'):
         raise ValueError('Render a native System composition first')
+    if metadata['bootContract'] == 'emmc-generations-v2' and not _layout_only:
+        from .native_generations import prepare as prepare_generations
+        return prepare_generations(state_directory, system_uuid, modules, output,
+                                   emulated=emulated, size_mib=size_mib, esp_uuid=esp_uuid)
     if digest(state_directory / 'state.json') != metadata['stateSha256']:
         raise ValueError('Private state checksum mismatch')
     if not 1024 <= size_mib <= 32768:
@@ -131,6 +135,8 @@ def prepare(state_directory, system_uuid, modules, output, *, emulated=False, si
     members = {name: (mode, data) for name, mode, data in newc_members(gzip.decompress(initramfs))}
     if 'etc/ventuno-native' not in members:
         raise ValueError('Bootstrap is not native')
+    if ('etc/ventuno-generations-v2' in members) != (metadata['bootContract'] == 'emmc-generations-v2'):
+        raise ValueError('Bootstrap and requested generation ABI differ')
     require_recovery_tools(members)
     if not (modules / 'linux.mod').is_file():
         raise ValueError('Provide the ARM64 EFI GRUB module directory')
@@ -206,8 +212,9 @@ def prepare(state_directory, system_uuid, modules, output, *, emulated=False, si
         dispatcher = output / 'esp-dispatcher.cfg'
         dispatcher.write_text(esp_bootstrap(esp_uuid, 'ventuno-native-' + install_id))
         subprocess.run([grub_checker(), str(dispatcher)], check=True)
-    (output / 'installation.json').write_bytes(canonical({
-        'schema': 1, 'bootContract': 'emmc-file-store-v1', 'private': True,
+    descriptor = output / ('layout.json' if _layout_only else 'installation.json')
+    descriptor.write_bytes(canonical({
+        'schema': 1, 'bootContract': metadata['bootContract'], 'private': True,
         'systemUUID': system_uuid, 'espUUID': esp_uuid, 'installId': install_id, 'revision': revision,
         'profile': metadata['composition']['profile'],
         'k0sReadinessGoal': state.get('k0s/run.json', {}).get('status_goal'),
@@ -216,4 +223,4 @@ def prepare(state_directory, system_uuid, modules, output, *, emulated=False, si
         'ethernetMAC': metadata['ethernetMAC'],
         'stateSha256': metadata['stateSha256'], 'emulated': emulated,
         'files': {str(path.relative_to(output)): digest(path) for path in sorted(output.rglob('*')) if path.is_file()}}))
-    return output / 'installation.json'
+    return descriptor

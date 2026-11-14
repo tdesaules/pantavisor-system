@@ -2,7 +2,7 @@
   "name": "ventuno-q",
   "architecture": "arm64",
   "machine": "ventuno-q",
-  "bootContracts": ["emmc-file-store-v1"],
+  "bootContracts": ["emmc-file-store-v1", "emmc-generations-v2"],
   "provides": ["pantavisor-mgmt-api", "host-network", "cgroup-v2", "clock-control", "delegated-cgroup-v2", "nested-containers", "kernel-modules", "kernel-config", "kubernetes-readiness-v1"],
   "statusSource": "/ventuno-trial",
   "controlSource": "/ventuno-trial/control",

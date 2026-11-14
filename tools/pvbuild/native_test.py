@@ -33,6 +33,10 @@ def qualify(package, key, public_key, output, scenarios=SCENARIOS):
     known.write_text('ventuno-native-test ' + public_key + '\n')
     efi = output / 'efi/EFI/BOOT'
     efi.mkdir(parents=True)
+    generations = metadata.get('bootContract') == 'emmc-generations-v2'
+    if generations:
+        shutil.copytree(package / 'esp/EFI/generations', output / 'efi/EFI/generations')
+        shutil.copyfile(package / 'esp/EFI/ABPROBE.ID', output / 'efi/EFI/ABPROBE.ID')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
     ssh = ['ssh', '-F', '/dev/null', '-i', str(key.resolve()), '-p', str(port),
@@ -76,6 +80,11 @@ def qualify(package, key, public_key, output, scenarios=SCENARIOS):
                     if scenario == 'invalid-env': (seed / 'boot/pantavisor/state/grubenv').write_bytes(b'invalid')
                     subprocess.run(['mkfs.ext4', '-q', '-F', '-U', metadata['systemUUID'],
                         '-E', 'lazy_itable_init=0,lazy_journal_init=0', '-d', str(seed), str(support)], check=True)
+                    if generations:
+                        for field in ('uid', 'gid'):
+                            subprocess.run(['debugfs', '-w', '-R',
+                                            'set_inode_field /boot/pantavisor/ab-selector.env ' + field + ' 0',
+                                            str(support)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             command += ['-drive', f'file={support},format=raw,if=virtio']
         command += ['-drive', f'file=fat:ro:{efi.parents[1]},format=raw,if=virtio,readonly=on',
                     '-netdev', f'user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:2222',
@@ -106,6 +115,8 @@ def qualify(package, key, public_key, output, scenarios=SCENARIOS):
                     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
                 if scenario == 'normal':
                     ready = wait(process, 'cat /trial-status/health.status', 'ready=1')
+                    if generations and ('ventuno_generation=' + metadata['generation']) not in request('cat /proc/cmdline').stdout.split():
+                        raise RuntimeError('Wrong active BSP generation')
                     wait(process, 'test -s /run/platform/time-ready && echo TIME_READY', 'TIME_READY')
                     synchronized = int(request('date +%s').stdout.strip())
                     if abs(synchronized - time.time()) > 60:

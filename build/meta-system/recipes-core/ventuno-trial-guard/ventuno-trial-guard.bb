@@ -20,6 +20,8 @@ do_compile() {
 }
 
 do_install() {
+    install -d ${D}${sysconfdir}/pantavisor
+    printf '1\n' > ${D}${sysconfdir}/pantavisor/generation-boot-capability
     install -d ${D}${sbindir}
     install -m 0755 ventuno-return-guard ${D}${sbindir}/
     install -m 0755 ventuno-native-guard ventuno-native-bootctl ${D}${sbindir}/

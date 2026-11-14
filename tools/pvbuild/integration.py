@@ -1,5 +1,6 @@
 """Isolated local base integration, with fresh SSH keys and a local NTP fixture."""
 from pathlib import Path
+import copy
 import socketserver
 import struct
 import subprocess
@@ -27,6 +28,12 @@ class NTPHandler(socketserver.BaseRequestHandler):
         socket.sendto(reply, self.client_address)
 
 
+def qualification_override(bundle, ntp_server):
+    containers = copy.deepcopy(bundle['composition']['containers'])
+    containers['core']['settings']['ntpServers'] = [ntp_server]
+    return {'bootContract': bundle['composition']['bootContract'], 'containers': containers}
+
+
 def integration(bundle_path, modules, output, scenarios=None, qualifier=None):
     from .components import assemble
     from .render import render
@@ -49,8 +56,7 @@ def integration(bundle_path, modules, output, scenarios=None, qualifier=None):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         override = output / 'ntp.json'
-        override.write_bytes(canonical({'containers': {'core': {'settings': {
-            'ntpServers': ['10.0.2.2:' + str(server.server_address[1])]}}}}))
+        override.write_bytes(canonical(qualification_override(bundle, '10.0.2.2:' + str(server.server_address[1]))))
         # A test-only composition consumes the same immutable component identities.
         bsp = bundle_path / bundle['components']['bsp']['directory']
         core_name = bundle['composition']['containers']['core']['artifact']
