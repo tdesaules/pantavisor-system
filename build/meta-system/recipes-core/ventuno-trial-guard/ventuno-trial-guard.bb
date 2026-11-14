@@ -4,6 +4,7 @@ FILESEXTRAPATHS:prepend := "${SYSTEM_REPO_ROOT}/runtime/boot:"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 SRC_URI = "file://ventuno-return-guard.c file://ventuno-trial-diagnostics file://ventuno-network file://udhcpc.script file://ventuno-runtime file://ventuno-runtime-status file://ventuno-runtime-cleanup file://ventuno-pid1-shutdown file://ventuno-app-storage file://ventuno-storage-watch file://runtime-layout file://ventuno-bootctl.c file://ventuno-health-watch file://20-ventuno-boot-policy"
 DEPENDS = "json-c"
+SRC_URI += "file://ventuno-ab-confirm.h"
 S = "${WORKDIR}"
 FILES:${PN}:append = " ${libdir}/ventuno"
 

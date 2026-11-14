@@ -27,7 +27,7 @@ class NTPHandler(socketserver.BaseRequestHandler):
         socket.sendto(reply, self.client_address)
 
 
-def integration(bundle_path, modules, output, scenarios=None):
+def integration(bundle_path, modules, output, scenarios=None, qualifier=None):
     from .components import assemble
     from .render import render
     from .native import prepare
@@ -62,7 +62,7 @@ def integration(bundle_path, modules, output, scenarios=None):
         render(assembled, device, state)
         package = output / 'package'
         prepare(state, system_uuid, Path(modules).resolve(), package, emulated=True, size_mib=1024)
-        qualify(package, client, load(state / 'device-state.json')['sshHostPublicKey'], output / 'results',
-                scenarios=scenarios or SCENARIOS)
+        (qualifier or qualify)(package, client, load(state / 'device-state.json')['sshHostPublicKey'], output / 'results',
+                               scenarios=scenarios or SCENARIOS)
     finally:
         server.shutdown(); server.server_close()

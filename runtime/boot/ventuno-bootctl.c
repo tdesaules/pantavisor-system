@@ -23,6 +23,8 @@
 #define BUDGET_ENV TRACE_ROOT "/boot/pantavisor/state/boot-budget"
 #define ENTRY "pantavisor-persistent"
 
+#include "ventuno-ab-confirm.h"
+
 static int env_edit(const char *path, const char *key, const char *value, int main_env)
 {
     char old[1025] = {0}, next[1024];
@@ -129,6 +131,7 @@ out:
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "ab-confirm")) return ab_confirm();
     if (argc == 3 && !strcmp(argv[1], "health")) return health(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "stop-diagnostics")) {
         FILE *f = fopen("/ventuno-trial/diagnostic.pid", "r");
@@ -150,6 +153,7 @@ int main(int argc, char **argv)
     }
     if (!strcmp(argv[1], "clear-attempt")) return env_edit(PV_ENV, "ventuno_attempt", NULL, 0);
     if (!strcmp(argv[1], "stable")) {
+        if (!access(AB_MARKER, F_OK) && ab_confirm()) return 2;
         if (env_edit(BUDGET_ENV, "ventuno_boots", "0", 0)) return 2;
         return env_edit(BUDGET_ENV, "ventuno_recovery", "0", 0);
     }

@@ -442,7 +442,7 @@ int main(int argc, char **argv)
                 }
                 event("HEALTH_WATCHER_STARTED: pid=%ld", (long)health);
             }
-            char health[256], stamp[32], ready[8];
+            char health[256] = {0}, stamp[32], ready[8];
             if (read_text("/ventuno-trial/health.status", health, sizeof(health)) &&
                 value(health, "response_at=", stamp, sizeof(stamp))) {
                 char *end;
@@ -471,7 +471,11 @@ int main(int argc, char **argv)
                  * bounded grace period; SIGALRM still forces a stuck reboot. */
                 for (;;) pause();
             }
-            if (!stability_marked && ready_once && seconds_now() - start >= 120 && seconds_now() - last_ready <= 10) {
+            char applications_ready[8];
+            int generation_ready = access("/etc/ventuno-generations-v2", F_OK) ||
+                (value(health, "applications_ready=", applications_ready, sizeof(applications_ready)) &&
+                 !strcmp(applications_ready, "1") && !access("/ventuno-trial/control/time-ready", F_OK));
+            if (!stability_marked && ready_once && generation_ready && seconds_now() - start >= 120 && seconds_now() - last_ready <= 10) {
                 stability_marked = 1;
                 pid_t stable = fork();
                 if (stable == 0) {
