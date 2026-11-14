@@ -116,3 +116,29 @@ le watchdog armé ont alors été vérifiés après 130 secondes de stabilité.
 La readiness native proposée dans les sources k0s/System n'est pas installée par
 ces essais. Son build et sa qualification restent distincts de la preuve obtenue
 avec la release `0.1.2`.
+
+## Readiness native : preuve QEMU du 14 novembre
+
+Les candidats locaux k0s et BSP ont été construits puis exportés avec provenance.
+La nouvelle capacité `kubernetes-readiness-v1` empêche leur combinaison avec un
+BSP antérieur incompatible. Deux défauts ont été identifiés et corrigés dans
+les essais : le montage redondant du socket déjà injecté par Pantavisor et
+l'identification erronée de l'appelant `k0s/k0s-system` au lieu de `k0s`.
+
+Le scénario QEMU nominal exige maintenant le statut **Pantavisor** `READY` de
+k0s, au-delà de `/readyz`. Une révision dont le processus ne signale jamais READY
+est injectée, avec un délai de test de 20 secondes. Sans commande externe de
+restauration, Pantavisor a produit `ERROR`, changé de boot ID et retrouvé l'état
+précédent avec k0s READY. Le contenu du PVC a été relu après ce rollback.
+
+| Preuve locale | SHA-256 |
+| --- | --- |
+| Descripteur BSP candidat | `5a256eb3df15d09776a4ecf925249a128bb59a0ab78b99779fa478aa5b116a84` |
+| Descripteur k0s candidat | `5e85fc1afde61197fe8aeafbb1a557b02cd1225e41f5cd6e4adf4c22d86386da` |
+| Bundle assemblé | `e17d2d64d854c4500964002c485af199b977c5dc7178ddf9480202cb5a59cd08` |
+| Résultats du scénario | `510e38503aabdce893a51b22772379106b16a22b527825122b5366081d706692` |
+
+Ces empreintes désignent des fichiers, pas des manifests ORAS publiés. Les preuves
+sont dans `artifacts/native-readiness-qualification/native-rollback-cgroup-proof/`.
+Ce succès démontre le rollback natif dans une VM ; il ne remplace ni la matrice
+QEMU complète, ni l'essai matériel de ces candidats, ni leur publication.

@@ -114,6 +114,10 @@ def qualify(package, key, public_key, output, scenarios=SCENARIOS):
                     if cluster:
                         from . import cluster_test
                         fixture = cluster_test.start(request, wait, process)
+                        if metadata.get('k0sReadinessGoal') == 'READY':
+                            cluster_test.native_ready(request, process)
+                            wait(process, "awk -F= '/^elapsed=/ {if ($2 >= 130) print \"BOOT_STABLE\"}' /trial-status/guard.status",
+                                 'BOOT_STABLE', seconds=180)
                     request('pvcontrol cmd reboot')
                     time.sleep(10)
                     wait(process, 'test "$(cat /data/boots)" = 2 && echo SECOND_BOOT', 'SECOND_BOOT')
@@ -122,6 +126,9 @@ def qualify(package, key, public_key, output, scenarios=SCENARIOS):
                     if first.splitlines()[0] == second.splitlines()[0]: raise RuntimeError('Reboot did not change boot ID')
                     if cluster:
                         results['k0s-persistence'] = cluster_test.check(request, wait, process, fixture, persisted=True)
+                        if metadata.get('k0sReadinessGoal') == 'READY':
+                            results['k0s-native-readiness-rollback'] = cluster_test.qualify_readiness_rollback(request, wait, process)
+                            results['k0s-persistence-after-rollback'] = cluster_test.check(request, wait, process, fixture, persisted=True)
                         cluster_test.cleanup(request, fixture)
                     request("set -e; printf 'recovery\\n' > /run/platform/next; pvcontrol cmd reboot")
                     time.sleep(10)
