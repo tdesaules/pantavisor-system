@@ -150,3 +150,31 @@ rapports `full-base-cgroup/results/results.json` et
 `39d98baa2019dca70bc882bf379ebae0951e1c80acd93b73a2e0c683f824b3e9` et
 `2f870e05b1a0287bdcd3f20171344fe86429804d91dd0728c220ea3970bc1783`.
 Les candidats demeurent des builds locaux de qualification, non publiés.
+
+## Candidat de readiness : essai matériel du 14 novembre
+
+Après la matrice QEMU, le candidat a été préparé avec un clone du store existant
+et les mêmes données Kubernetes. Le premier boot a été refusé : l'adaptateur de
+déploiement avait enregistré la révision par `steps put`, sans matérialiser ses
+fichiers JSON avant un boot direct. Le secours a permis de conserver les traces,
+de matérialiser puis vérifier les 15 fichiers de l'état et de réarmer le boot.
+Cette étape est indispensable lorsqu'on contourne la phase d'installation du
+runtime pour une migration hors ligne ; elle n'est pas un défaut de k0s.
+
+L'essai matériel suivant a réussi sans commande externe de restauration :
+
+- candidat `locals/qual-native-readiness-20261114` actif, Core et k0s `READY` ;
+- révision volontairement sans readiness marquée `ERROR` ;
+- changement de boot ID et retour automatique au candidat précédent ;
+- fichier persistant Core et UID du nœud Kubernetes conservés ;
+- contenu du PVC relu après rollback ; ressources Kubernetes de test nettoyées.
+
+Le rapport privé est `artifacts/hardware-native-readiness/board/result.json`.
+L'état de référence a le SHA-256
+`00051caaaa87fb37002a8451a6eff81a8fcbf57ce819818be39b8ffae508b9e9`.
+La carte fonctionne à l'issue de cet essai sur ce **candidat local non publié**,
+avec le démarrage publié précédent conservé. Ce résultat ne qualifie pas l'A/B
+du noyau/initramfs/EFI, qui reste un chantier distinct.
+Le binaire Kubernetes amont n'a pas changé dans cet essai : la conservation des
+données ne démontre pas la réversibilité d'une migration de schéma entre versions
+Kubernetes différentes.
