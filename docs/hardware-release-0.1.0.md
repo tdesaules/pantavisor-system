@@ -178,3 +178,54 @@ du noyau/initramfs/EFI, qui reste un chantier distinct.
 Le binaire Kubernetes amont n'a pas changé dans cet essai : la conservation des
 données ne démontre pas la réversibilité d'une migration de schéma entre versions
 Kubernetes différentes.
+
+## Migration matérielle générationnelle du 14 novembre
+
+La carte a démarré avec le contrat opt-in `emmc-generations-v2`, puis a passé un
+redémarrage normal : nouveau boot ID, même génération, Core et k0s `READY`, donnée
+Core et UID Kubernetes conservés. Le budget de boot a été réarmé après la fenêtre
+de stabilité. Les preuves privées sont dans
+`artifacts/hardware-generations-v2/board/initial-boot-result.json` et
+`normal-reboot-result.json`.
+
+La migration a conservé le store par lien physique et vérifié une sauvegarde
+compressée locale de son contenu avant modification hors ligne. Deux anciennes
+EFI inactives ont été archivées avec vérification SHA-256 et adaptation de leurs
+scripts de restauration. Le démarrage v1 précédent reste disponible.
+
+Le premier vérificateur utilisait un chemin incorrect : Core reçoit uniquement
+le sous-répertoire `state` dans `/boot-state`. Le contrôle corrigé lit donc le
+budget exposé ; il ne prétend pas avoir lu directement le sélecteur ni les logs
+hôtes. Cette étape valide la migration et le reboot, pas encore la promotion
+d'une seconde génération ni son rollback matériel. Le candidat reste non publié.
+
+## Promotion et rollback matériel d'une génération BSP
+
+La qualification suivante a réussi le 14 novembre avec un nouvel initramfs et
+une nouvelle révision `locals/qual-generation-update-20261114` :
+
+- promotion automatique de la génération saine, puis reboot sur la même révision ;
+- sélection d'une autre EFI injectant un blocage du bootstrap avant Pantavisor ;
+- retour automatique à la génération saine, sans commande externe de restauration ;
+- nouveau reboot réussi après rollback ;
+- donnée Core, contenu du PVC et UID du nœud Kubernetes conservés ;
+- lecture hors ligne du sélecteur confirmant l'active, l'absence de candidate et
+  la conservation de la génération initiale ; ressources Kubernetes de test nettoyées.
+
+La révision normale dans `grubenv` est publiée avant la confirmation du sélecteur,
+avec checkpoint ext4. Ce correctif est couvert par les sondes QEMU à deux noms de
+révision et par cet essai matériel. Les rootfs Core et k0s restent identiques :
+aucun downgrade Kubernetes ni changement de version du noyau n'est qualifié ici.
+
+La collecte initiale des logs a été corrigée : le boot ID vu dans Core n'est pas
+celui de l'hôte. Les traces sont maintenant sélectionnées par génération et leurs
+boot IDs hôtes conservés. L'arrêt de collecte est survenu après la promotion saine,
+au secours, avant l'injection ; la reprise a vérifié le sélecteur et les empreintes
+des fichiers déjà installés avant de poursuivre.
+
+Le rapport privé `artifacts/hardware-generation-transition/board/result.json`
+a le SHA-256 `f23cbb1e242c2db052279cd626bf318fc4f07825460c9ffdadada2704c8db465`.
+La carte est laissée saine sur la génération
+`5dc216b5539c43d88b8b1ebad41aeeab`, toujours **non publiée**.
+La préparation s'effectue hors ligne depuis le secours : ce résultat ne qualifie
+pas encore un updater OTA ni la durabilité après coupure électrique physique.
