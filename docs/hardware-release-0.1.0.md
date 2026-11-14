@@ -142,3 +142,11 @@ Ces empreintes désignent des fichiers, pas des manifests ORAS publiés. Les pre
 sont dans `artifacts/native-readiness-qualification/native-rollback-cgroup-proof/`.
 Ce succès démontre le rollback natif dans une VM ; il ne remplace ni la matrice
 QEMU complète, ni l'essai matériel de ces candidats, ni leur publication.
+
+La matrice QEMU complète a ensuite réussi pour les deux profils : sept scénarios
+par profil, contrôle de reboot et, pour k0s, réseau/PVC et rollback natif. Les
+rapports `full-base-cgroup/results/results.json` et
+`full-k0s-cgroup/results/results.json` ont respectivement les SHA-256
+`39d98baa2019dca70bc882bf379ebae0951e1c80acd93b73a2e0c683f824b3e9` et
+`2f870e05b1a0287bdcd3f20171344fe86429804d91dd0728c220ea3970bc1783`.
+Les candidats demeurent des builds locaux de qualification, non publiés.
