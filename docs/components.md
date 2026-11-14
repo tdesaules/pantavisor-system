@@ -58,6 +58,12 @@ l'hôte protège la gestion ; Pantavisor applique les délais et le rollback des
 applications. La confirmation d'une future génération BSP devra exiger les deux
 indicateurs, pas seulement `ready`. Cette séparation nécessite un BSP construit
 avec le nouveau moniteur, pas le seul remplacement du rootfs k0s.
+La capacité BSP `kubernetes-readiness-v1`, requise par le nouveau composant k0s,
+lie cette séparation de santé à la correction d'identité des sous-cgroups.
+L'assembleur refuse donc de combiner ce composant avec un ancien BSP ne déclarant
+pas cette capacité. Le signal reste attribué au conteneur parent, même lorsque
+le processus appelant se trouve dans `k0s/k0s-system` ; un sous-cgroup nommé
+`core` ne reçoit jamais l'identité ni les droits du vrai Core.
 Les champs `requires` et `provides` doivent correspondre au contrat runtime.
 System refuse une exigence absente de l'union des capacités BSP/composants.
 Ces déclarations de capacités ne remplacent pas la qualification fonctionnelle

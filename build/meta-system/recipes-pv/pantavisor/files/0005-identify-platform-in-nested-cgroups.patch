@@ -1,0 +1,31 @@
+From: Pantavisor System <build@pantavisor.invalid>
+Subject: [PATCH] cgroup: identify the platform owning nested unified cgroups
+
+k0s delegates controllers and moves its processes into k0s-system. The
+control socket must attribute those callers to k0s, not k0s/k0s-system.
+Only use the first component below the LXC root; a descendant named core
+must never inherit the management container's identity. Also preserve
+the last character when proc input does not end in a newline.
+
+Upstream-Status: Pending
+---
+ cgroup.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/cgroup.c b/cgroup.c
+--- a/cgroup.c
++++ b/cgroup.c
+@@ -294,8 +294,11 @@ static char *pv_cgroup_parse_proc_unified(FILE *fd)
+ 		pvcg = strstr(buf, "/lxc/");
+ 		if (pvcg) {
+ 			pvcg += strlen("/lxc/");
+-			pvcg[strlen(pvcg) - 1] = '\0';
+-			pname = strdup(pvcg);
++			/* Descendants keep the identity of the enclosing platform. */
++			size_t length = strcspn(pvcg, "/\r\n");
++			if (!length)
++				break;
++			pname = strndup(pvcg, length);
+ 			break;
+ 		}
+ 		size_t len = strlen(buf);
