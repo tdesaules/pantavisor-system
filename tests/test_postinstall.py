@@ -3,14 +3,40 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tools.pvbuild.model import canonical, digest
-from tools.pvbuild.postinstall import component_revision, merge_k0s, stage_revision
+from tools.pvbuild.postinstall import add_k0s, component_revision, merge_k0s, stage_revision
 import test_components
 
 
 class PostinstallTests(unittest.TestCase):
+    def test_add_k0s_refuses_local_kernel_replacement_and_target_without_updater(self):
+        abi = 'emmc-generations-v2'
+        core = {'artifact':'core'}
+        components = {k:{'digest':k} for k in ('core','bsp')}
+        comp = {'profile':'k0s','bsp':'bsp','containers':{'core':core},'bootContract':abi}
+        platform = {'composition':comp, 'components':components}
+        installed = {'composition':{**comp,'profile':'base'}, 'components':components,
+                     'ethernetMAC':'mac', 'bootContract':abi}
+        old = {'bsp/kernel.img':'locally-modified', 'bsp/pantavisor':'initramfs'}
+        layout = {'systemUUID':'uuid','ethernetMAC':'mac','files':{'system/boot/pantavisor/kernel':'original',
+                  'system/boot/pantavisor/initramfs':'initramfs'}}
+        device = {'rootUUID':'uuid','ethernetMAC':'mac','appStorage':{'uuid':'nvme'}}
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            (d/'installation.json').write_bytes(canonical(layout))
+            (d/'device.json').write_bytes(canonical(device))
+            with patch('tools.pvbuild.postinstall.baseline', return_value=(installed,old)), \
+                 patch('tools.pvbuild.postinstall.verify_bundle', return_value=platform), \
+                 patch('tools.pvbuild.postinstall.require_updater', side_effect=ValueError('missing updater')):
+                args = (d, d, d/'device.json', d, 'generation', 'locals/new', d, d/'change')
+                with self.assertRaisesRegex(ValueError, 'review local BSP'): add_k0s(*args)
+                with self.assertRaisesRegex(ValueError, 'missing updater'): add_k0s(*args, replace_bsp=True)
+                installed['appStorage'] = {'uuid':'different'}
+                with self.assertRaisesRegex(ValueError, 'rebind'): add_k0s(*args, replace_bsp=True)
+            self.assertFalse((d/'change').exists())
+
     def test_merge_keeps_other_apps_and_rejects_key_rotation(self):
         old = {'#spec': 'v1', 'core/run.json': {}, 'bsp/run.json': {}, 'core/root.squashfs': 'root',
                'sensor/run.json': {'custom': True}, 'device.json': {'groups': [{'name': 'root'}, {'name': 'app-sensor'}]},

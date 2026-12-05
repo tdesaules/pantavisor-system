@@ -11,6 +11,7 @@ import tempfile
 
 from .adapters.revisions import valid_revision
 from .components import verify_bundle, verify_component
+from .factory import require_updater
 from .generation_update import prepare as prepare_generation
 from .model import ROOT, canonical, digest, load
 from .render import render
@@ -93,10 +94,14 @@ def add_k0s(installed, bundle, device_path, installation, expected_generation, r
         raise ValueError('Expected v2 k0s bundle and matching installation/device with provisioned NVMe')
     core = previous['composition']['containers']['core']
     if 'k0s/run.json' in old: raise ValueError('k0s is already installed')
+    if previous.get('appStorage') and previous['appStorage'] != device['appStorage']:
+        raise ValueError('Cannot rebind an installed application disk while adding k0s')
     bsp = previous['composition']['bsp']
     if not replace_bsp and (platform['components'][bsp]['digest'] != previous['components'][bsp]['digest'] or
+                            old['bsp/kernel.img'] != layout['files']['system/boot/pantavisor/kernel'] or
                             old['bsp/pantavisor'] != layout['files']['system/boot/pantavisor/initramfs']):
         raise ValueError('Installed BSP differs from factory or target; review local BSP changes before using --replace-bsp')
+    require_updater(bundle, platform)
     if (core != platform['composition']['containers']['core'] or
             previous['components'][core['artifact']]['digest'] != platform['components'][core['artifact']]['digest']):
         raise ValueError('Adding k0s must retain the installed Core descriptor and settings')

@@ -38,7 +38,7 @@ def require_updater(bundle, metadata):
     names = {n for n, _, _ in newc_members(gzip.decompress((bsp / 'initramfs-base.cpio.gz').read_bytes()))}
     if not {'etc/pantavisor/generation-update-capability', 'usr/sbin/ventuno-generation-update',
             'usr/sbin/ventuno-update-watch'} <= names:
-        raise ValueError('Factory BSP must include the live generation updater')
+        raise ValueError('BSP must include the live generation updater')
 
 
 def release_kit(bundle, signing_key, output):
