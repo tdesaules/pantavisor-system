@@ -1,5 +1,7 @@
+import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -85,3 +87,50 @@ class PostinstallTests(unittest.TestCase):
             def request(cmd, **kw):
                 return subprocess.CompletedProcess([],0,canonical(old) if cmd.endswith('get current') else b'locals/old',b'')
             with self.assertRaisesRegex(ValueError,'Changed BSP'): stage_revision(d,request)
+
+    def test_core_rootfs_replacement_preserves_credentials_and_other_containers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prior = test_components.ComponentsTests().component(root, 'core')
+            comp = root/'candidate'
+            shutil.copytree(prior, comp)
+            installed = root/'installed'
+            objects = installed/'objects'
+            objects.mkdir(parents=True)
+
+            def put(data):
+                sha = hashlib.sha256(data).hexdigest()
+                (objects/sha).write_bytes(data)
+                return sha
+
+            old = {'core/root.squashfs':put((prior/'rootfs.squashfs').read_bytes()),
+                   'core/run.json':{'roles':['mgmt'],'storage':{'data':{'persistence':'permanent'}}},
+                   '_config/core/etc/dropbear/dropbear_ed25519_host_key':put(b'identity fixture'),
+                   'core/lxc.container.conf':put(b'local binding'), 'bsp/kernel.img':put(b'kernel'),
+                   'k0s/run.json':{'roles':['nobody']}, 'k0s/root.squashfs':put(b'cluster')}
+            (installed/'state.json').write_bytes(canonical(old))
+            descriptors = {'core':{'digest':'sha256:'+digest(prior/'component.json')},'k0s':{'version':'1.0.0'}}
+            (installed/'device-state.json').write_bytes(canonical({'revision':'locals/old','components':descriptors,
+                'composition':{'architecture':'arm64','containers':{'core':{'artifact':'core'}}},
+                'stateSha256':digest(installed/'state.json')}))
+
+            def replace_file(name, data):
+                (comp/name).write_bytes(data)
+                meta = json.loads((comp/'component.json').read_text())
+                sha = digest(comp/name)
+                meta['files'][name] = {'sha256':sha,'size':len(data)}
+                if name == 'rootfs.squashfs': meta.update(rootfsSha256=sha, version='0.1.1')
+                (comp/'component.json').write_bytes(canonical(meta))
+                return sha
+
+            payload = replace_file('rootfs.squashfs', b'new Core rootfs fixture')
+            change = root/'change'
+            component_revision(installed, comp, 'locals/core-next', change, prior)
+            self.assertEqual(json.loads((change/'state/state.json').read_text()), {**old,'core/root.squashfs':payload})
+            self.assertEqual([p.name for p in (change/'update/objects').iterdir()], [payload])
+            self.assertEqual(json.loads((installed/'state.json').read_text()), old)
+            self.assertEqual(json.loads((change/'state/device-state.json').read_text())['components']['k0s'], descriptors['k0s'])
+            replace_file('lxc.conf.in', b'different runtime mount')
+            with self.assertRaisesRegex(ValueError, 'identical runtime contract/template'):
+                component_revision(installed, comp, 'locals/core-drift', root/'refused', prior)
+            self.assertFalse((root/'refused').exists())

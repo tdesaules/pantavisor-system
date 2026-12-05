@@ -1,4 +1,4 @@
-# Validation locale du découpage
+# Validation locale du système
 
 ## Automatisation du 16 octobre 2026
 
@@ -92,3 +92,82 @@ a réussi sur le QEMU 10.2.2 du poste :
 paquet dans l'image d'outillage QEMU 8.2 a rencontré un soft lockup noyau et un
 timeout au deuxième boot. Cette différence d'environnement reste à diagnostiquer ;
 elle ne constitue pas une validation de ce scénario dans l'image QEMU 8.2.
+
+## Parcours usine et extension après installation — 5 décembre 2026
+
+Sur des sorties privées neuves, `factory-image` a créé les deux fichiers FAT32 et
+ext4 d'une personnalisation ARM64 avec CID de test. Vérification OpenSSH du
+manifeste et des deux empreintes réussie. `mdir` retrouve `EFI/BOOT`,
+`EFI/Pantavisor` et `EFI/generations`, sans `EFI/ubuntu` ; `debugfs` retrouve
+uniquement `lost+found` et `boot` à la racine ext4 et un sélecteur de 1024
+octets appartenant à root. Aucun disque de carte n'a été écrit.
+
+### Du kit signé aux images privées
+
+Archive locale : `dist/factory-kit-ventuno-q-20261205/pantavisor-ventuno-q-base-0.1.0.tar.gz`,
+SHA-256 `eaf240292f3c3875f68de8bb7e46814a0d1d445dd1ec3d201c731785f35776d0`.
+La clé d'essai a signé le kit issu du checkout propre System `7cd9098`. Il
+contient les exports vérifiés BSP `30f116d9` et Core `e9d23528`, et les 70
+fichiers d'outillage comparés à ce checkout. C'est une **qualification locale**
+à partir d'exports existants, pas un nouveau build froid ni une Release publiée.
+
+Après vérification OpenSSH et extraction sur un poste isolé du réseau, sans
+checkout System monté, le CLI du kit a vérifié le bundle, extrait les modules
+GRUB du paquet épinglé en cache et personnalisé une base neuve. `factory-verify`
+a accepté les deux images et leur signature privée. Avec le même snapshot et
+un export k0s séparé, `add-k0s` a produit le delta en conservant configuration,
+clés, rootfs Core et install ID. Un CID différent ou une image altérée sont
+rejetés avant le premier appel SSH.
+
+Le fichier GPT produit par `factory-rescue-media` a démarré **seul en VM**.
+SSH épinglé a retrouvé `/run/ventuno-recovery`, sans montage du store ni du
+NVMe. `factory-flash` a refusé la machine QEMU générique dès le plan ; aucune
+partition écrite. Reçu local `artifacts/factory-qualification-20261205/kit-results.json`,
+SHA-256 `ca8c41cec93e60bbb2eaca3f21614542906524a94d8ee8f52c836e7e17b3041d`.
+
+Dans le test de transport sur fichiers ordinaires, le chemin d'écriture
+compressé a recopié les deux images, préservé un troisième fichier témoin et
+arrêté le flash avant l'ESP en cas de relecture système divergente.
+
+### Démarrer la base et ajouter des composants
+
+La sonde suivante (deux bundles publics v2 compatibles avec l'updater, Core
+identique ; accès registre pour la fixture Kubernetes) est rejouable :
+
+```bash
+python3 -m tools.pvbuild.factory_probe --base dist/factory-base \
+  --k0s dist/board2-k0s-platform --modules artifacts/grub-tools/usr/lib/grub/arm64-efi \
+  --output artifacts/factory-vm-new
+```
+
+Les partitions de la VM sont fabriquées par le même constructeur d'images ;
+seul le chemin de disque du noyau est émulé. QEMU ARM64/UEFI 10.2.2 démarre
+la base via `BOOTAA64.EFI` sur GPT/FAT, sans disque applicatif ; Core est le
+seul conteneur. `add-k0s` et `generation-update` ont préparé et déposé la
+nouvelle génération sans réinstaller le store. Au démarrage suivant avec le
+disque applicatif virtuel, le même client SSH épinglé a relu le témoin Core.
+Après un autre reboot : k0s `READY`, même UID, contenu du PVC relu via DNS et
+Service Kubernetes. SHA-256 du rapport `qemu-results.json` conservé sous
+`artifacts/factory-qualification-20261205/` :
+`064231be3524f848a4b0ea6770bb2165c07d741c9b9fe5e39658ced945643edf`.
+
+Sur un NVMe GPT virtuel exposé comme `/dev/nvme0n1p1`, `app-storage-init`
+a successivement retourné `empty-ext4-plan`, `provisioned`, puis
+`already-provisioned`. La série du contrôleur et le PARTUUID de la partition
+étaient vérifiés par le même helper que pour une cible physique.
+
+Une troisième application LXC de test (`sensor`, ABI `pantavisor-app-v1`,
+processus `sleep`) a ensuite été préparée par `component-revision`, déposée
+par `revision-stage` et activée par `pvcontrol cmd run` sur une copie de la VM
+Core+k0s. Contrôles : absente avant activation, `STARTED` après, état JSON
+exact et même témoin dans `/data` du Core. C'est une preuve d'ajout d'application,
+pas une mesure provenant d'un capteur physique ni un build du squelette Yocto.
+
+Sur des fixtures de composants, le remplacement du rootfs Core à contrat
+identique ne transfère qu'un objet ; la configuration SSH, les volumes, le BSP
+et l'état k0s sont conservés. Une modification du template LXC est refusée.
+
+Cette VM ne teste pas le transport d'écriture sur l'eMMC physique, le contrôle
+du numéro de série d'un vrai NVMe ni le choix du fichier EFI par le firmware
+VENTUNO Q. Le flash/boot indépendant et le secours USB restent à qualifier sur
+la seconde carte ; aucun tag ni résultat de publication ne découle de cet essai.
