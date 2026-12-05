@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "rootUUID": "REPLACE_WITH_NEW_SYSTEM_FILESYSTEM_UUID",
+  "ethernetMAC": "REPLACE_WITH_BOARD_MAC",
+  "ethernetInterface": "eth0",
+  "memoryKiB": 15651824,
+  "authorizedKeys": ["ssh-ed25519 REPLACE_WITH_OPERATOR_PUBLIC_KEY"]
+}

@@ -55,7 +55,9 @@ def prepare(state_directory, system_uuid, modules, output, *, emulated=False, si
     (directory / 'efi.sha256').write_text(digest(child) + '  /EFI/generations/' + selected + '/bootaa64.efi\n')
     if emulated:
         (output / 'esp/EFI/ABPROBE.ID').write_text(metadata['installId'] + '\n')
-    build(dispatcher(system_uuid, metadata['installId'], esp_uuid, emulated=emulated),
+    # A fixture with a real FAT filesystem ID can exercise the same ESP search
+    # as the board. Keep the vvfat marker for the older isolated fixtures.
+    build(dispatcher(system_uuid, metadata['installId'], esp_uuid, emulated=emulated and not esp_uuid),
           output / 'esp/EFI/ventuno/bootaa64.efi', 'dispatcher.cfg')
     (directory / 'generation.json').write_bytes(canonical({
         'schema': 1, 'generation': selected, 'revision': metadata['revision'],

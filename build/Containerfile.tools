@@ -15,7 +15,7 @@ RUN curl -fL https://download.qemu.org/qemu-10.2.2.tar.xz -o qemu.tar.xz \
 FROM docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55 AS tools
 # hadolint ignore=DL3008
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    binutils ca-certificates cpio e2fsprogs git grub-common kmod openssh-client python3 \
+    binutils ca-certificates cpio dosfstools e2fsprogs fdisk git grub-common kmod mtools openssh-client python3 \
     libfdt1 libglib2.0-0t64 libpixman-1-0 libslirp0 qemu-efi-aarch64 squashfs-tools tar zstd \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /work

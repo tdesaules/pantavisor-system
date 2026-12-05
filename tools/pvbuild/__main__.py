@@ -45,6 +45,38 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--emulated', action='store_true')
     p.add_argument('--store-mib', type=int, default=4096)
+    p = commands.add_parser('factory-kit', help='Make a signed public Release asset from a clean base-only bundle')
+    p.add_argument('--bundle', type=Path, required=True)
+    p.add_argument('--signing-key', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p = commands.add_parser('factory-image', help='Personalize and sign base-only eMMC partition images (files only)')
+    p.add_argument('--bundle', type=Path, required=True)
+    p.add_argument('--device', type=Path, required=True)
+    p.add_argument('--cid', required=True, help='CID of the target eMMC')
+    p.add_argument('--grub-modules', type=Path, required=True)
+    p.add_argument('--signing-key', type=Path, required=True)
+    p.add_argument('--store-mib', type=int, default=4096)
+    p.add_argument('--system-mib', type=int, default=8192)
+    p.add_argument('--output', type=Path, required=True)
+    p = commands.add_parser('factory-rescue-media', help='Create a standalone private GPT/FAT USB rescue image (new file only)')
+    p.add_argument('--images', type=Path, required=True)
+    p.add_argument('--allowed-signers', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p = commands.add_parser('factory-verify', help='Verify signed private partition images on the workstation')
+    p.add_argument('--images', type=Path, required=True)
+    p.add_argument('--allowed-signers', type=Path, required=True)
+    def transport(parser):
+        parser.add_argument('--host', required=True)
+        parser.add_argument('--port', type=int, default=2222)
+        parser.add_argument('--ssh-key', type=Path, required=True)
+        parser.add_argument('--known-hosts', type=Path, required=True)
+    p = commands.add_parser('factory-flash', help='Check a signed package and the RAM-rescue target; --apply writes only p71 then p69')
+    p.add_argument('--images', type=Path, required=True)
+    p.add_argument('--allowed-signers', type=Path, required=True)
+    p.add_argument('--expect-cid', required=True)
+    p.add_argument('--apply', action='store_true')
+    p.add_argument('--output', type=Path, required=True, help='New host-side receipt file')
+    transport(p)
     p = commands.add_parser('generation-update-package', help='Build a private update for an existing v2 installation')
     p.add_argument('--state', type=Path, required=True)
     p.add_argument('--installation', type=Path, required=True)
@@ -55,10 +87,7 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p = commands.add_parser('generation-update', help='Upload and stage through Core SSH; reboot is separate')
     p.add_argument('--package', type=Path, required=True)
-    p.add_argument('--host', required=True)
-    p.add_argument('--port', type=int, default=2222)
-    p.add_argument('--ssh-key', type=Path, required=True)
-    p.add_argument('--known-hosts', type=Path, required=True)
+    transport(p)
     p.add_argument('--output', type=Path, required=True)
     p = commands.add_parser('native-test', help='QEMU only: no board connection')
     p.add_argument('--package', type=Path, required=True)
@@ -121,17 +150,30 @@ def main():
         from .generation_update import prepare
         print(prepare(args.state, args.installation, args.expected_generation, args.expected_revision,
                       args.expected_state, args.grub_modules, args.output))
-    elif args.command == 'generation-update':
+    elif args.command == 'factory-kit':
+        from .factory import release_kit
+        print(release_kit(args.bundle, args.signing_key, args.output))
+    elif args.command == 'factory-image':
+        from .factory import build
+        print(build(args.bundle, args.device, args.cid, args.grub_modules, args.output, args.signing_key,
+                    args.system_mib, args.store_mib))
+    elif args.command == 'factory-rescue-media':
+        from .factory import rescue_media
+        print(canonical(rescue_media(args.images, args.allowed_signers, args.output)).decode(), end='')
+    elif args.command == 'factory-verify':
+        from .factory import verify
+        meta = verify(args.images, args.allowed_signers)
+        print(canonical({k: meta[k] for k in ('platform', 'version', 'profile', 'generation', 'files')}).decode(), end='')
+    elif args.command in ('generation-update', 'factory-flash'):
         import subprocess
         from .generation_update import deliver
-        if args.host.startswith('-') or not args.host or any(c.isspace() for c in args.host):
-            raise ValueError('Invalid SSH host')
-        if not 1 <= args.port <= 65535: raise ValueError('Invalid SSH port')
-        ssh = ['ssh', '-F', '/dev/null', '-i', str(args.ssh_key), '-p', str(args.port),
-               '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
-               '-o', 'ConnectTimeout=5', '-o', 'UserKnownHostsFile=' + str(args.known_hosts), args.host]
+        from .factory_flash import flash, ssh_transport
+        ssh = ssh_transport(args.host, args.port, args.ssh_key, args.known_hosts)
         def request(command, data=None, timeout=30):
             return subprocess.run(ssh + [command], input=data, capture_output=True, timeout=timeout)
+        if args.command == 'factory-flash':
+            print(canonical(flash(args.images, args.allowed_signers, ssh, args.expect_cid, args.apply, args.output)).decode(), end='')
+            return
         if args.output.exists(): raise ValueError('Result output already exists')
         result = deliver(args.package, request)
         args.output.write_bytes(canonical(result))
