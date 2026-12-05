@@ -1,5 +1,12 @@
 # Mise à jour BSP/ESP : protocole A/B et limite du boot v1
 
+**État au 5 décembre 2026.** La base usine utilise `emmc-generations-v2` avec
+l'updater en ligne. Pour exécuter une mise à jour, voir
+[le parcours après installation](postinstall.md). La suite retrace les étapes
+de qualification : promotion et reboot sains sur carte, repli automatique en
+VM, mais pas de preuve du repli OTA autonome sur la carte après blocage du
+bootstrap.
+
 ## Pourquoi une nouvelle ABI de boot est nécessaire
 
 `emmc-file-store-v1` utilise des chemins fixes pour le noyau, l'initramfs, le store
@@ -147,15 +154,15 @@ objets exigés par Pantavisor. Les preuves sont dans
 et `failed-bootstrap/results/results.json`. Les tests natifs injectent aussi des
 échecs de checkpoint lors de chacune des deux publications.
 
-## Intégration restant à qualifier
+## Points ouverts à l'issue de la première qualification hors ligne
 
 - Verrouillage exclusif et contrôle UUID/identité des montages dans l'updater réel.
 - Coupure QEMU puis carte à chaque frontière d'écriture, notamment sur FAT.
 
 La promotion d'une seconde génération et le rollback d'un bootstrap bloqué ont
-réussi sur la carte avec préparation hors ligne depuis le secours. **La durabilité
-aux coupures électriques et l'updater OTA restent non qualifiés.** Le contrat v1
-reste le défaut des compositions.
+réussi sur la carte avec préparation hors ligne depuis le secours. Cet essai ne
+couvrait ni les coupures électriques ni l'updater OTA ; leurs essais ultérieurs
+sont décrits plus bas. Le contrat v1 reste le défaut des compositions ordinaires.
 
 ## Préparation opt-in d'un paquet générationnel
 

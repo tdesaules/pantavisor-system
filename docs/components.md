@@ -38,6 +38,10 @@ contient le même userspace ; l'artefact de fichiers fournit en plus les informa
 nécessaires à l'assemblage Pantavisor/LXC. Le digest d'un manifeste OCI et celui
 de `component.json` désignent des objets différents.
 
+Après installation, `component-revision` accepte également `pantavisor-app-v1`
+pour une application simple. Ce chemin part du snapshot installé et n'ajoute
+aucun profil usine ; voir [le guide producteur](develop-component.md).
+
 Le BSP utilise aussi le schéma 2, avec `kind: bsp`, son contrat de boot et son
 inventaire : noyau, initramfs, archive vendor sélectionnée, notices et SBOM.
 
@@ -55,7 +59,7 @@ en `STARTED` et nécessitent un contrôle externe de la santé Kubernetes.
 Le moniteur du BSP expose séparément `ready` (Core de gestion disponible) et
 `applications_ready` (tous les objectifs de conteneurs atteints). Le watchdog de
 l'hôte protège la gestion ; Pantavisor applique les délais et le rollback des
-applications. La confirmation d'une future génération BSP devra exiger les deux
+applications. La confirmation d'une génération BSP v2 exige les deux
 indicateurs, pas seulement `ready`. Cette séparation nécessite un BSP construit
 avec le nouveau moniteur, pas le seul remplacement du rootfs k0s.
 La capacité BSP `kubernetes-readiness-v1`, requise par le nouveau composant k0s,

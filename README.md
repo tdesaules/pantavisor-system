@@ -1,7 +1,20 @@
 # Pantavisor System
 
-Socle système et assembleur de plateformes Pantavisor. Version propre au projet :
-**0.1.0**. Première cible matérielle : **Arduino VENTUNO Q**.
+Socle système et assembleur de plateformes Pantavisor pour **Arduino VENTUNO Q**.
+Version du projet : [`VERSION`](VERSION).
+
+**Installation neuve : System + Core sur eMMC, sans NVMe ni serveur Kubernetes.**
+Le kit distribuable contient les composants publics, les outils et le manuel.
+Sur le poste de l'opérateur, il produit deux images de partitions propres à la
+carte. L'ajout ultérieur de k0s ou d'une application est une mise à jour du
+système installé, sans nouveau flash.
+
+| Je veux… | Parcours |
+| --- | --- |
+| Préparer, signer, vérifier et flasher la seconde carte | [Installation usine](docs/factory-install.md) |
+| Me connecter, administrer, sauvegarder ou revenir au secours | [Exploitation](docs/operations.md) |
+| Ajouter k0s, remplacer Core ou installer une application | [Composants après installation](docs/postinstall.md) |
+| Produire un composant rootfs indépendant | [Guide producteur](docs/develop-component.md) |
 
 System construit son BSP/initramfs et consomme des composants externes :
 
@@ -26,7 +39,7 @@ des producteurs ne sont plus nécessaires une fois leurs exports obtenus.
 | `build/meta-system/` | Recettes et correctifs Yocto du système seulement |
 | `kas/system.yml` | Construction de l'initramfs, sans targets Core/k0s |
 | `compositions/` | Profils base/k0s et surcharges de déploiement |
-| `devices/example.json` | Modèle des paramètres privés d'une carte |
+| `devices/base.example.json`, `devices/example.json` | Entrées base sans NVMe, puis exemple avec stockage applicatif |
 | `tools/pvbuild/` | BSP, vérification des composants, assemblage, rendu et EFI |
 | `tests/` | Contrats d'artefacts, compatibilité, cpio, firmware et boot |
 | `docs/` | Interfaces et utilisation locale |
@@ -78,7 +91,8 @@ Il attend l'artefact rootfs associé, pas un tar de couche d'image arbitraire.
 
 ## Rendu privé et boot natif
 
-Créer `devices/ma-carte.local.json` depuis le modèle et fournir une clé publique
+Pour le parcours historique de préparation d'une arborescence, créer
+`devices/ma-carte.local.json` depuis le modèle adapté au profil et fournir une clé publique
 Ed25519. Les UUID et numéros de série doivent correspondre au matériel cible.
 
 ```sh
@@ -121,17 +135,13 @@ a rencontré un verrouillage noyau ; voir [les détails de validation](docs/vali
 
 ## État et limites
 
-Les trois projets repartent chacun en `0.1.0`. Ce nouveau contrat d'artefact et
-les chemins de configuration des composants diffèrent de ceux du monorepo.
-Ces versions ne remplacent pas implicitement les anciennes révisions d'une carte.
-
-Le BSP reste épinglé au noyau 6.8.0-1084-qcom. La VENTUNO Q nécessite la chaîne
-EFI reconnue par son firmware ; les mises à jour atomiques BSP/ESP et l'incident
-de reset du portage précédent ne sont pas considérés résolus par le découpage.
-La carte n'a pas été contactée pendant cette extraction. Les workflows CI,
-builds froids et publication sont décrits dans [automation.md](docs/automation.md).
-Le [diagnostic matériel](docs/hardware-qualification.md) et le
-[prototype de mise à jour A/B](docs/updates.md) restent à qualifier sur carte.
+Le BSP reste épinglé au noyau 6.8.0-1084-qcom. Les essais de migration et de
+persistance sur la première carte sont consignés dans le
+[rapport matériel](docs/hardware-release-0.1.0.md). Ils ne qualifient ni un
+flash usine via le chemin EFI standard sur une seconde carte, ni tous les resets
+avant Linux. Voir [OTA et limites observées](docs/updates.md). Les générations
+v2 sont un choix explicite : les compositions ordinaires conservent leur défaut v1.
+Les artefacts publiés antérieurs à l'updater ne permettent pas le parcours usine.
 
 Voir [les contrats et frontières](docs/components.md) et
 [la validation locale](docs/validation.md).

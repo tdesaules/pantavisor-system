@@ -42,7 +42,7 @@ def require_updater(bundle, metadata):
 
 
 def release_kit(bundle, signing_key, output):
-    """Archive only the verified public base exports. Do not include rendered state."""
+    """Archive the verified public base and its matching provisioning tools."""
     from .build import deterministic_tar
     meta = verify_bundle(bundle)
     if (meta['profile'] != 'base' or meta['composition']['profile'] != 'base'
@@ -81,7 +81,11 @@ def release_kit(bundle, signing_key, output):
         tools = Path(temp)/'operator'
         tools.mkdir()
         paths = ('VERSION', 'LICENSE', 'project.json', 'tools', 'boards/ventuno-q', 'compositions',
-                 'recovery/init', 'devices/base.example.json', 'devices/example.json')
+                 'recovery/init', 'devices/base.example.json', 'devices/example.json',
+                 'build/Containerfile.tools', 'schemas/component.schema.json',
+                 'docs/factory-install.md', 'docs/operations.md', 'docs/postinstall.md',
+                 'docs/develop-component.md', 'docs/components.md', 'docs/updates.md',
+                 'docs/automation.md', 'docs/ci-migration.md')
         with subprocess.Popen(['git', 'archive', meta['source']['commit'], '--', *paths],
                               cwd=ROOT, stdout=subprocess.PIPE) as archive_proc:
             subprocess.run(['tar', '-xf', '-', '-C', str(tools)], stdin=archive_proc.stdout, check=True)
