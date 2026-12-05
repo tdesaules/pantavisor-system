@@ -77,6 +77,30 @@ def main():
     p.add_argument('--apply', action='store_true')
     p.add_argument('--output', type=Path, required=True, help='New host-side receipt file')
     transport(p)
+    p = commands.add_parser('app-storage-init', help='Check, or initialize with --apply, empty ext4 on the named NVMe in rescue')
+    p.add_argument('--device', type=Path, required=True)
+    p.add_argument('--partition', required=True)
+    p.add_argument('--apply', action='store_true')
+    transport(p)
+    p = commands.add_parser('add-k0s', help='Prepare base → k0s from a private snapshot; never flash or reboot')
+    p.add_argument('--installed-state', type=Path, required=True)
+    p.add_argument('--bundle', type=Path, required=True, help='Target v2 k0s bundle with identical Core')
+    p.add_argument('--replace-bsp', action='store_true', help='Accept a reviewed change of BSP export or locally customized initramfs')
+    p.add_argument('--device', type=Path, required=True, help='Same device plus provisioned appStorage')
+    p.add_argument('--installation', type=Path, required=True)
+    p.add_argument('--expected-generation', required=True)
+    p.add_argument('--revision', required=True)
+    p.add_argument('--grub-modules', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p = commands.add_parser('component-revision', help='Prepare a simple app addition or same-contract rootfs replacement')
+    p.add_argument('--installed-state', type=Path, required=True)
+    p.add_argument('--component', type=Path, required=True)
+    p.add_argument('--previous-component', type=Path)
+    p.add_argument('--revision', required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p = commands.add_parser('revision-stage', help='Stage a rootfs-only revision in Pantavisor; activation is separate')
+    p.add_argument('--package', type=Path, required=True)
+    transport(p)
     p = commands.add_parser('generation-update-package', help='Build a private update for an existing v2 installation')
     p.add_argument('--state', type=Path, required=True)
     p.add_argument('--installation', type=Path, required=True)
@@ -157,6 +181,10 @@ def main():
         from .factory import build
         print(build(args.bundle, args.device, args.cid, args.grub_modules, args.output, args.signing_key,
                     args.system_mib, args.store_mib))
+    elif args.command == 'add-k0s':
+        from .postinstall import add_k0s
+        print(add_k0s(args.installed_state, args.bundle, args.device, args.installation, args.expected_generation,
+                      args.revision, args.grub_modules, args.output, replace_bsp=args.replace_bsp))
     elif args.command == 'factory-rescue-media':
         from .factory import rescue_media
         print(canonical(rescue_media(args.images, args.allowed_signers, args.output)).decode(), end='')
@@ -164,7 +192,10 @@ def main():
         from .factory import verify
         meta = verify(args.images, args.allowed_signers)
         print(canonical({k: meta[k] for k in ('platform', 'version', 'profile', 'generation', 'files')}).decode(), end='')
-    elif args.command in ('generation-update', 'factory-flash'):
+    elif args.command == 'component-revision':
+        from .postinstall import component_revision
+        print(component_revision(args.installed_state, args.component, args.revision, args.output, args.previous_component))
+    elif args.command in ('generation-update', 'revision-stage', 'factory-flash', 'app-storage-init'):
         import subprocess
         from .generation_update import deliver
         from .factory_flash import flash, ssh_transport
@@ -173,6 +204,14 @@ def main():
             return subprocess.run(ssh + [command], input=data, capture_output=True, timeout=timeout)
         if args.command == 'factory-flash':
             print(canonical(flash(args.images, args.allowed_signers, ssh, args.expect_cid, args.apply, args.output)).decode(), end='')
+            return
+        if args.command == 'app-storage-init':
+            from .app_storage import provision
+            print(provision(load(args.device)['appStorage'], args.partition, args.apply, ssh))
+            return
+        if args.command == 'revision-stage':
+            from .postinstall import stage_revision
+            print(canonical(stage_revision(args.package, request)).decode(), end='')
             return
         if args.output.exists(): raise ValueError('Result output already exists')
         result = deliver(args.package, request)
