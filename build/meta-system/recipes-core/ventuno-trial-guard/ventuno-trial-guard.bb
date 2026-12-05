@@ -5,6 +5,8 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = "file://ventuno-return-guard.c file://ventuno-trial-diagnostics file://ventuno-network file://udhcpc.script file://ventuno-runtime file://ventuno-runtime-status file://ventuno-runtime-cleanup file://ventuno-pid1-shutdown file://ventuno-app-storage file://ventuno-storage-watch file://runtime-layout file://ventuno-bootctl.c file://ventuno-health-watch file://20-ventuno-boot-policy"
 DEPENDS = "json-c"
 SRC_URI += "file://ventuno-ab-confirm.h"
+SRC_URI += "file://ventuno-generation-update.py file://ventuno-update-watch"
+RDEPENDS:${PN} += "python3-core python3-json python3-fcntl python3-crypt"
 S = "${WORKDIR}"
 FILES:${PN}:append = " ${libdir}/ventuno"
 
@@ -22,6 +24,7 @@ do_compile() {
 do_install() {
     install -d ${D}${sysconfdir}/pantavisor
     printf '1\n' > ${D}${sysconfdir}/pantavisor/generation-boot-capability
+    printf '1\n' > ${D}${sysconfdir}/pantavisor/generation-update-capability
     install -d ${D}${sbindir}
     install -m 0755 ventuno-return-guard ${D}${sbindir}/
     install -m 0755 ventuno-native-guard ventuno-native-bootctl ${D}${sbindir}/
@@ -33,6 +36,8 @@ do_install() {
     install -m 0755 ${S}/ventuno-pid1-shutdown ${D}${sbindir}/
     install -m 0755 ${S}/ventuno-app-storage ${D}${sbindir}/
     install -m 0755 ${S}/ventuno-storage-watch ${D}${sbindir}/
+    install -m 0755 ${S}/ventuno-update-watch ${D}${sbindir}/
+    install -m 0755 ${S}/ventuno-generation-update.py ${D}${sbindir}/ventuno-generation-update
     install -m 0755 ventuno-bootctl ${S}/ventuno-health-watch ${D}${sbindir}/
     install -d ${D}${libdir}/ventuno
     install -m 0755 ${S}/udhcpc.script ${D}${libdir}/ventuno/

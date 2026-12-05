@@ -189,3 +189,91 @@ donnée Core et UID Kubernetes conservés ; voir le rapport matériel. Les scrip
 privés de qualification passent par le secours et ne constituent pas un updater
 OTA réutilisable. Ne pas utiliser un paquet contenant un store neuf comme mise à
 jour des données d'une installation existante.
+
+## Updater en ligne
+
+Le service `ventuno-update-watch` reçoit les demandes dans le répertoire de
+contrôle partagé avec Core. `ventuno-generation-update` utilise les paquets
+Python de la distribution Yocto pour vérifier les identités de boot et les UUID,
+prendre le même verrou que la confirmation native, matérialiser les fichiers et
+liens d'objets de la révision, puis publier une candidate. Il démonte l'ESP après
+les copies vérifiées et checkpoint le système ext4 avant la sélection. La donnée
+applicative reste dans le store partagé. Le service ne redémarre jamais la carte.
+
+`generation-update-package` prépare un paquet privé lié à l'installation, à la
+génération et à l'état courants. `generation-update` le transporte via SSH à clés
+épinglées, enregistre les objets et la révision par l'API Pantavisor, puis demande
+le staging au service hôte. L'authentification est celle du canal de gestion SSH ;
+les SHA-256 contrôlent l'intégrité, pas une signature de release indépendante.
+
+Un hôte ancien sans ce service nécessite d'abord une génération qui l'embarque.
+Le service est réservé au contrat v2. Une erreur de publication ou un délai de
+réponse dépassé ne doit pas déclencher un reboot ou une nouvelle tentative
+aveugle : la sélection peut déjà être publiée.
+
+Les tests de transaction locaux et la sonde OTA QEMU passent : staging sans
+redémarrage, promotion saine, reboot sur la révision confirmée, puis rollback
+automatique d'un bootstrap bloqué avec conservation de la donnée Core. La sonde
+utilise un disque FAT virtuel inscriptible ; elle ne prouve pas la durabilité
+physique de l'ESP. Rapport privé :
+`artifacts/live-generation-updater-json/qemu/results/results.json`, SHA-256
+`c4aeeb4de8f70ce319fa8d21d1ed3236e2d8eb40bf1d1d463bf7a34072d78557`.
+
+Deux défauts d'intégration ont été corrigés pendant cette qualification : le
+service doit avoir `/sbin` dans son `PATH`, et les entrées JSON d'une révision
+doivent être compactes **sans saut de ligne final**, contrairement au document
+global `state.json`. Pantavisor compare le contenu exact de ces entrées.
+Le premier essai matériel avec k0s a révélé un autre défaut : les répertoires
+parents de la configuration matérialisée étaient créés en `0700`. Les contrôleurs
+Kubernetes non privilégiés ne pouvaient plus lire `/etc/hosts`. Le PVC restait
+lisible par IP de pod, mais le Service pointait encore vers l'ancienne adresse.
+Le correctif rend ces répertoires traversables ; le test vérifie désormais la
+relecture du PVC depuis un pod client via le nom DNS du Service après chaque
+transition, ainsi que l'UID du nœud.
+
+Les profils `base` et `k0s` corrigés ont passé le staging, la promotion, le reboot
+et le rollback automatique sous QEMU. Les rapports privés sous
+`artifacts/live-generation-updater-modes/` ont les empreintes suivantes :
+
+| Rapport | SHA-256 |
+| --- | --- |
+| `qemu-base/results/results.json` | `1f667f305354281fb94c262b62596f29c2f508e148bbf1e36aabdb1d3584b277` |
+| `qemu-k0s-reprise-20261204/results/results.json` | `ed580b819d1be1b646fec37a00c3b928078835a73b6ac5118950693f2704a311` |
+
+Sur le VENTUNO Q, le staging en ligne corrigé, la promotion et le reboot de la
+révision saine ont réussi avec vérification du Service Kubernetes et du PVC.
+L'essai de panne n'a pas établi le retour autonome dans le délai de 1 000 s.
+Après un redémarrage manuel, la génération saine était de nouveau accessible et
+les données ont été vérifiées. Cela ne valide pas le rollback sans intervention.
+
+L'inspection ultérieure depuis le secours a retrouvé deux journaux de boot hôtes
+distincts de la candidate, tous deux avec `PID1_BOOTSTRAP_STALLED` et un watchdog
+armé. Le budget lu était `ab_remaining=0`, `ab_fallbacks=1` ; le sélecteur avait
+la génération saine active et aucune candidate en attente. Les journaux précoces
+ne couvrent pas le moment du reset : ils ne permettent pas d'attribuer le délai
+au watchdog, au firmware ou à la remise en réseau. Les traces privées sont sous
+`artifacts/hardware-live-ota-modes/board/diagnostic-manual-restart/`.
+
+### Restauration hors carte et coupures physiques du 5 décembre 2026
+
+Depuis le secours, les GPT, l'ESP, la partition système et le NVMe ont été
+sauvegardés hors carte. La restauration dans des fichiers indépendants a permis
+de vérifier les systèmes de fichiers, les empreintes EFI/noyau/initramfs et
+GGUF, l'état Pantavisor, la donnée Core et le témoin du PVC. Ce n'est pas un
+boot physique d'une carte restaurée.
+
+| Moment de la coupure | Résultat matériel |
+| --- | --- |
+| Génération NPU stable, après `sync`, hors OTA | Nouveau boot, même génération, identité du nœud conservée, PVC lu via le Service et réponse `42` du modèle. |
+| Candidate saine sélectionnée par l'updater, avant son premier boot | Boot sur `locals/qual-npu-powercut-20261205`, confirmation, puis reboot normal sur la même génération. Les deux contrôles ont retrouvé l'état attendu, les données Core, le PVC et la réponse `42`. |
+
+Rapports privés sous `artifacts/qualification-20261205/` :
+`restore-copies-v4/result.json`, `powercut-baseline-after.json`,
+`cut-after-select/after-power-cut.json` et
+`cut-after-select/after-confirmation-reboot.json`.
+
+La seconde coupure a eu lieu **après** la publication durable du sélecteur,
+pas pendant une écriture FAT ou ext4. Elle ne démontre pas non plus le rollback
+autonome d'une candidate bloquée : lors de l'essai instrumenté précédent, le
+gardien a enregistré l'échec de santé à 183 s, la dernière mesure d'uptime à
+192,81 s, sans preuve du reset suivant. Le repli et le secours sont conservés.

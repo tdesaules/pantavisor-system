@@ -503,6 +503,16 @@ int main(int argc, char **argv)
                 _exit(127);
             }
             event("STORAGE_WATCHER_STARTED: pid=%ld", (long)watcher);
+            if (!access("/etc/ventuno-generations-v2", F_OK)) {
+                pid_t updater = fork();
+                if (updater == 0) {
+                    setsid();
+                    execl("/bin/nsenter", "nsenter", "-t", "1", "-m", "--",
+                          "/usr/sbin/ventuno-update-watch", (char *)NULL);
+                    _exit(127);
+                }
+                event("GENERATION_UPDATE_WATCHER_STARTED: pid=%ld", (long)updater);
+            }
         }
         if (!autonomous_mode && !cleanup_started && pv > 0 && !access("/etc/ventuno-embedded.config", F_OK) &&
             seconds_now() - start >= deadline - 20) {

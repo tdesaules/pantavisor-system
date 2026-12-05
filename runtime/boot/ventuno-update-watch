@@ -1,0 +1,18 @@
+#!/bin/sh
+# Requests arrive only through Core's management control bind mount.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ -f /etc/ventuno-generations-v2 ] || exit 0
+root=/ventuno-trial/control/generation-update
+[ ! -L "$root" ] || exit 2
+[ -d "$root" ] || mkdir -m 700 "$root"
+while [ -f /sys/class/block/loop32/loop/backing_file ]; do
+    if [ -f "$root/ready" ] && [ ! -L "$root/ready" ]; then
+        transaction=$(cat "$root/ready")
+        rm "$root/ready"
+        case "$transaction" in ''|*[!0-9a-f]*) continue ;; esac
+        [ "${#transaction}" -eq 32 ] || continue
+        /usr/sbin/ventuno-generation-update "$transaction" || :
+    fi
+    sleep 1
+done
