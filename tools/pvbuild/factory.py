@@ -12,7 +12,7 @@ import uuid
 
 from .components import verify_bundle
 from .cpio import newc_members
-from .model import canonical, digest, load
+from .model import ROOT, canonical, digest, load
 from .native import prepare
 from .render import render
 
@@ -64,6 +64,9 @@ def release_kit(bundle, signing_key, output):
         expected.update(component['directory']+'/'+f for f in set(desc['files']) | {'component.json'})
     if set(meta['files']) != expected: raise ValueError('Public kit contains non-component files')
     require_updater(bundle, meta)
+    top = Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], cwd=ROOT, text=True).strip())
+    if top.resolve() != ROOT or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() != meta['source']['commit']:
+        raise ValueError('Build the kit with the same System commit as the public assembly')
     output.mkdir(parents=True, mode=0o700, exist_ok=False)
     archive = output / f'pantavisor-ventuno-q-base-{meta["version"]}.tar.gz'
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -73,6 +76,16 @@ def release_kit(bundle, signing_key, output):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(bundle/f, target)
         verify_bundle(tree)
+        # Ship the exact public workstation tools, board policy and recovery
+        # entrypoint, not a second hand-maintained flasher or a lab checkout.
+        tools = Path(temp)/'operator'
+        tools.mkdir()
+        paths = ('VERSION', 'LICENSE', 'project.json', 'tools', 'boards/ventuno-q', 'compositions',
+                 'recovery/init', 'devices/base.example.json', 'devices/example.json')
+        with subprocess.Popen(['git', 'archive', meta['source']['commit'], '--', *paths],
+                              cwd=ROOT, stdout=subprocess.PIPE) as archive_proc:
+            subprocess.run(['tar', '-xf', '-', '-C', str(tools)], stdin=archive_proc.stdout, check=True)
+            if archive_proc.wait(): raise RuntimeError('Cannot export the matching workstation tools')
         deterministic_tar(Path(temp), archive, meta['source']['epoch'])
     subprocess.run(['ssh-keygen','-Y','sign','-n','pantavisor-factory-kit-v1','-f',str(signing_key),str(archive)],check=True)
     return archive
