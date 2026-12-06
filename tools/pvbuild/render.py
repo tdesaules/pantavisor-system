@@ -16,6 +16,8 @@ from .model import ROOT, canonical, digest, load
 
 def validate_device(device, composition):
     if device.get('schema') != 1: raise ValueError('Unsupported device schema')
+    if device.get('managementLink', 'ethernet') not in ('ethernet', 'usb-ecm'):
+        raise ValueError('Unknown management link')
     uuid.UUID(device['rootUUID'])
     if not re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', device['ethernetMAC']): raise ValueError('Invalid MAC')
     if type(device['memoryKiB']) is not int or device['memoryKiB'] < 1024**2: raise ValueError('Invalid memory')
@@ -80,6 +82,9 @@ def render(directory, device_path, output):
                'client_public_key': device['authorizedKeys'][0], 'host_public_key': public,
                'host_key_file': str(key.resolve())}
     network_path = output / 'network-profile.json'
+    usb = device.get('managementLink') == 'usb-ecm'
+    if usb:
+        network['usb_ecm_id'] = uuid.UUID(device['rootUUID']).hex
     network_path.write_bytes(canonical(network))
     command = [sys.executable, '-m', 'tools.pvbuild.bootstrap', str(bsp_dir / 'initramfs-base.cpio.gz'),
         '--bsp', str(bsp_dir / 'bsp.json'), '--vendor-archive', str(bsp_dir / 'vendor-root.tar.gz'),
@@ -124,7 +129,7 @@ def render(directory, device_path, output):
     put('_config/core/home/root/.ssh/authorized_keys', ('\n'.join(device['authorizedKeys']) + '\n').encode())
     put('_config/core/etc/dropbear/dropbear_ed25519_host_key', key.read_bytes())
     put('_config/core/etc/pantavisor/network.conf',
-        f"ETHERNET_MAC='{device['ethernetMAC']}'\nNETWORK_INTERFACE='{device.get('ethernetInterface', '')}'\nSSH_PORT={core['settings']['sshPort']}\n".encode())
+        f"ETHERNET_MAC='{'' if usb else device['ethernetMAC']}'\nNETWORK_INTERFACE='{'usb0' if usb else device.get('ethernetInterface', '')}'\nSSH_PORT={core['settings']['sshPort']}\n".encode())
     put('_config/core/etc/pantavisor/time.conf', ('NTP_SERVERS=' + shlex.quote(' '.join(core['settings']['ntpServers'])) + '\n').encode())
     if 'k0s' in composition['containers']:
         cluster = composition['containers']['k0s']

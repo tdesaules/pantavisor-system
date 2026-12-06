@@ -125,6 +125,14 @@ publique Ed25519 de l'opérateur dans `authorizedKeys`. Pas de champ `appStorage
 ni de clé d'hôte copiée. Le rendu crée une identité Dropbear unique et la réutilise
 pour ce Core et ce secours. La clé cliente privée ne quitte pas le poste.
 
+Pour une carte sans Ethernet, ajouter `"managementLink": "usb-ecm"` au JSON
+privé. Le PC est hôte USB (USB-A → USB-C testé), avec alimentation séparée
+de la carte. Core reçoit son adresse par DHCP sur `usb0` : activer le partage
+IPv4 sur **cette interface USB uniquement**, avec DNS et accès NTP. Le secours
+utilise l'adresse fixe `192.168.247.2/30` (poste : `192.168.247.1/30`).
+La clé SSH attendue reste celle du manifeste. L'interface CDC Ethernet ne
+fournit pas ADB. Conserver ce champ pour les révisions suivantes.
+
 ```bash
 # Exemple d'initialisation du signataire local, une fois, dans un dossier privé.
 mkdir -m 700 -p "$HOME/.local/share/pv-factory"

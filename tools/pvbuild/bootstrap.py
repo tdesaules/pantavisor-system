@@ -133,6 +133,15 @@ with tempfile.TemporaryDirectory(dir=root / 'artifacts', prefix='board-unpack-')
     helper.parent.mkdir(parents=True, exist_ok=True)
     helper.write_text('#!/bin/sh\n# Diagnostic initramfs helper; no persistent storage writes.\nfailures=0\n' + commands + '\nmdev -s\nip link\nls /sys/class/block\nprintf "Module load failures: %s\\n" "$failures"\ntest "$failures" -eq 0\n')
     helper.chmod(0o755)
+    if network and 'usb_ecm_id' in network:
+        identity = uuid.UUID(network['usb_ecm_id']).hex
+        mac = ':'.join(identity[i:i+2] for i in range(0, 10, 2))
+        (staging / 'etc/ventuno-usb-ecm.conf').write_text(
+            f"USB_SERIAL={identity}\nHOST_MAC=02:{mac}\nDEVICE_MAC=06:{mac}\n")
+        gadget = helper.parent / 'ventuno-usb-ecm'
+        shutil.copyfile(root / 'recovery/usb-ecm', gadget)
+        gadget.chmod(0o755)
+        helper.write_text(helper.read_text().replace('mdev -s\n', 'mdev -s\n/usr/sbin/ventuno-usb-ecm || failures=$((failures + 1))\n'))
     if supervised_boot:
         for required in ('usr/sbin/ventuno-return-guard', 'usr/sbin/ventuno-trial-diagnostics'):
             if required not in members:

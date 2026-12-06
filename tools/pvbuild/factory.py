@@ -81,7 +81,7 @@ def release_kit(bundle, signing_key, output):
         tools = Path(temp)/'operator'
         tools.mkdir()
         paths = ('VERSION', 'LICENSE', 'project.json', 'tools', 'boards/ventuno-q', 'compositions',
-                 'recovery/init', 'kas/system.yml', 'devices/base.example.json', 'devices/example.json',
+                 'recovery/init', 'recovery/usb-ecm', 'kas/system.yml', 'devices/base.example.json', 'devices/example.json',
                  'build/Containerfile.tools', 'schemas/component.schema.json',
                  'docs/factory-install.md', 'docs/operations.md', 'docs/postinstall.md',
                  'docs/develop-component.md', 'docs/components.md', 'docs/updates.md',
